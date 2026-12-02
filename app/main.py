@@ -6,17 +6,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.database import init_db
 from app.routers import admin_router, auth_router, student_router, teacher_router, whatsapp_router
 from app.seed import seed_database
-from app.services.mongo_service import check_mongo_health, sync_sqlite_to_mongodb
+from app.services.mongo_service import check_mongo_health, restore_sqlite_from_mongodb, sync_sqlite_to_mongodb
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    init_db()
+    restored = restore_sqlite_from_mongodb()
     seed_database(force=False)
-    sync_sqlite_to_mongodb()
+    if not restored.get("restored"):
+        sync_sqlite_to_mongodb()
     yield
 
 

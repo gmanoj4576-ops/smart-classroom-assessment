@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import time
 from typing import Any, Callable, Dict, Optional
@@ -10,6 +11,7 @@ from fastapi import Depends, HTTPException, Request, status
 
 from app.config import COOKIE_NAME, SECRET_KEY, STRICT_ROLES, TOKEN_EXPIRE_HOURS
 from app.database import db_session
+from app.services.mongo_service import fetch_and_cache_user_from_mongodb
 
 
 def hash_password(password: str) -> str:
@@ -107,19 +109,28 @@ def get_current_user(request: Request) -> Dict[str, Any]:
             """,
             (user_id,),
         ).fetchone()
-        if not user or not user["is_active"]:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account inactive or missing")
-        if user["role"] not in STRICT_ROLES:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid institutional role")
+    if not user:
+        if fetch_and_cache_user_from_mongodb(str(user_id)):
+            with db_session() as conn:
+                user = conn.execute(
+                    "SELECT id, username, email, role, full_name, phone, is_active, active_session_jti FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+    if not user or not user["is_active"]:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account inactive or missing")
+    if user["role"] not in STRICT_ROLES:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid institutional role")
 
-        policy = conn.execute("SELECT single_active_session FROM institutional_policies WHERE id = 1").fetchone()
-        if policy and policy["single_active_session"] and user["active_session_jti"]:
-            if user["active_session_jti"] != payload.get("jti"):
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Session superseded by a newer login on another device (Single Active Session policy).",
-                )
-        return dict(user)
+    if not os.environ.get("VERCEL"):
+        with db_session() as conn:
+            policy = conn.execute("SELECT single_active_session FROM institutional_policies WHERE id = 1").fetchone()
+            if policy and policy["single_active_session"] and user["active_session_jti"]:
+                if user["active_session_jti"] != payload.get("jti"):
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Session superseded by a newer login on another device (Single Active Session policy).",
+                    )
+    return dict(user)
 
 
 def require_role(*allowed_roles: str) -> Callable[[Dict[str, Any]], Dict[str, Any]]:
