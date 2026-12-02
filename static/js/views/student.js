@@ -467,7 +467,7 @@ export async function renderStudentView(container, user, { pendingJoinCode, clea
             </div>
           </div>
 
-          <div class="grid-2" style="grid-template-columns:240px 1fr;">
+          <div class="exam-layout">
             <div class="card">
               <h3 class="card-title" style="font-size:0.92rem;margin-bottom:0.65rem;">Question Palette</h3>
               <div class="palette-grid">
