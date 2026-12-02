@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aurelia Assess — Institutional Online Examination Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Merienda:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <div class="loading-screen">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Loading Aurelia Institutional Examination Platform…</p>
+    </div>
+  </div>
+
+  <!-- Non-blocking toast stack -->
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Native accessible modal dialog -->
+  <dialog id="app-dialog" class="modal-dialog" aria-labelledby="dialog-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="dialog-title">Notice</h3>
+        <button type="button" id="dialog-close-btn" class="icon-btn" aria-label="Close dialog">&times;</button>
+      </div>
+      <div id="dialog-body" class="modal-body"></div>
+      <div id="dialog-footer" class="modal-footer"></div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/static/js/app.js?v=5"></script>
+</body>
+</html>
