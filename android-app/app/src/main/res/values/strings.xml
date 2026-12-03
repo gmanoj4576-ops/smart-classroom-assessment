@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">ClassRecap Daily</string>
+    <string name="app_tagline">Recap Today\'s Class with Daily Assessment</string>
+    <string name="offline_title">Unable to Connect</string>
+    <string name="offline_subtitle">Please check your internet connection or verify the ClassRecap server URL.</string>
+    <string name="retry">Retry</string>
+    <string name="server_settings">Server URL</string>
+</resources>

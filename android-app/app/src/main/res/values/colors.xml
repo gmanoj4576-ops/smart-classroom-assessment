@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_navy">#0F172A</color>
+    <color name="brand_royal">#1E3A8A</color>
+    <color name="brand_sky">#0EA5E9</color>
+    <color name="brand_emerald">#10B981</color>
+    <color name="surface_light">#F8FAFC</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#475569</color>
+    <color name="white">#FFFFFF</color>
+</resources>
