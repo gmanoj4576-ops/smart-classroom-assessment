@@ -23,6 +23,7 @@ from app.schemas import (
     WhatsAppGroupUpsert,
 )
 from app.services.export_service import build_csv_bytes, build_pdf_summary_bytes, build_xlsx_bytes
+from app.services.mongo_service import check_mongo_health, sync_sqlite_to_mongodb
 from app.services.retention_service import run_retention_sweep
 from app.services.roster_service import (
     generate_roster_template_csv,
@@ -901,3 +902,10 @@ def export_institutional_report(
         media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="institutional_assessment_report.pdf"'},
     )
+
+
+@router.post("/sync-mongodb")
+def admin_sync_mongodb(_: dict = Depends(admin_only)):
+    sync_res = sync_sqlite_to_mongodb()
+    health = check_mongo_health()
+    return {"sync": sync_res, "health": health}

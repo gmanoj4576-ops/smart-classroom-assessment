@@ -14,6 +14,8 @@ export async function renderTeacherView(container, user) {
   const state = {
     dash: null,
     assignments: [],
+    allSections: [],
+    allSubjects: [],
     students: [],
     studentSearch: "",
     policyDefaults: {},
@@ -25,6 +27,9 @@ export async function renderTeacherView(container, user) {
     wizardStep: 1,
     wizard: {
       assignmentIdx: 0,
+      section_id: null,
+      subject_id: null,
+      is_open_access: false,
       title: "",
       assessment_date: now.toISOString().slice(0, 10),
       start_time: now.toTimeString().slice(0, 5),
@@ -94,6 +99,17 @@ export async function renderTeacherView(container, user) {
     ]);
     state.dash = dash;
     state.assignments = asg.assignments || [];
+    state.allSections = asg.all_sections || [];
+    state.allSubjects = asg.all_subjects || [];
+    if (!state.assignments.length) {
+      state.wizard.is_open_access = true;
+      if (!state.wizard.section_id && state.allSections.length) {
+        state.wizard.section_id = state.allSections[0].section_id;
+      }
+      if (!state.wizard.subject_id && state.allSubjects.length) {
+        state.wizard.subject_id = state.allSubjects[0].subject_id;
+      }
+    }
     state.students = asg.students || [];
     state.policyDefaults = asg.policy_defaults || {};
     state.assessments = list.assessments || [];
@@ -521,15 +537,55 @@ export async function renderTeacherView(container, user) {
 
     const body = document.getElementById("wizard-step-body");
     if (state.wizardStep === 1) {
-      body.innerHTML = `
-        <div class="field">
-          <label>Select Assigned Class, Section &amp; Subject</label>
-          <select id="w-asg">
-            ${state.assignments.map((a, i) => `<option value="${i}" ${w.assignmentIdx === i ? "selected" : ""}>${esc(a.subject_code)} - ${esc(a.subject_name)} · ${esc(a.class_name)} (Section ${esc(a.section_name)})</option>`).join("")}
-          </select>
-        </div>
-      `;
-      body.querySelector("#w-asg").onchange = (e) => { w.assignmentIdx = Number(e.target.value); };
+      if (state.assignments.length) {
+        body.innerHTML = `
+          <div class="field">
+            <label>Select Assigned Class, Section &amp; Subject</label>
+            <select id="w-asg">
+              ${state.assignments.map((a, i) => `<option value="${i}" ${w.assignmentIdx === i ? "selected" : ""}>${esc(a.subject_code)} - ${esc(a.subject_name)} · ${esc(a.class_name)} (Section ${esc(a.section_name)})</option>`).join("")}
+            </select>
+          </div>
+          <label class="toggle-item" style="margin-top:0.85rem;">
+            <input type="checkbox" id="w-open-access" ${w.is_open_access ? "checked" : ""} />
+            <div>
+              <strong>Open Access (Allow any student with PIN or QR code to join)</strong>
+              <div style="font-size:0.78rem;color:var(--text-muted);">Recommended if students from other sections or newly registered devices will join via QR/PIN.</div>
+            </div>
+          </label>
+        `;
+        body.querySelector("#w-asg").onchange = (e) => { w.assignmentIdx = Number(e.target.value); };
+        body.querySelector("#w-open-access").onchange = (e) => { w.is_open_access = e.target.checked; };
+      } else {
+        body.innerHTML = `
+          <div style="padding:0.75rem 0.9rem;border-radius:var(--radius-sm);background:var(--sky-soft);border:1px solid #bae6fd;margin-bottom:0.9rem;font-size:0.85rem;">
+            <strong>Open Access Mode Active:</strong> You don't have Admin-assigned sections yet, so you can publish directly to any class/subject below and share the generated PIN or QR code with any student.
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label>Class &amp; Section</label>
+              <select id="w-sec">
+                ${state.allSections.map((s) => `<option value="${s.section_id}" ${Number(w.section_id) === Number(s.section_id) ? "selected" : ""}>${esc(s.programme_code || "")} · ${esc(s.class_name)} (Section ${esc(s.section_name)})</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label>Subject</label>
+              <select id="w-sub">
+                ${state.allSubjects.map((sub) => `<option value="${sub.subject_id}" ${Number(w.subject_id) === Number(sub.subject_id) ? "selected" : ""}>${esc(sub.subject_code)} - ${esc(sub.subject_name)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <label class="toggle-item" style="margin-top:0.85rem;">
+            <input type="checkbox" id="w-open-access" ${w.is_open_access ? "checked" : ""} />
+            <div>
+              <strong>Open Access (Allow any student with PIN or QR code to join)</strong>
+              <div style="font-size:0.78rem;color:var(--text-muted);">Any signed-in student who enters the generated PIN or scans the QR code can join and take this assessment.</div>
+            </div>
+          </label>
+        `;
+        body.querySelector("#w-sec").onchange = (e) => { w.section_id = Number(e.target.value); };
+        body.querySelector("#w-sub").onchange = (e) => { w.subject_id = Number(e.target.value); };
+        body.querySelector("#w-open-access").onchange = (e) => { w.is_open_access = e.target.checked; };
+      }
     } else if (state.wizardStep === 2) {
       body.innerHTML = `
         <div class="form-grid">
@@ -898,19 +954,33 @@ export async function renderTeacherView(container, user) {
     }
 
     const submitWizard = async (publishNow) => {
-      if (!state.assignments.length) {
-        return toast("You have no assigned Class/Section/Subject yet. Ask Admin to assign you to a class first.", "danger");
-      }
       if (!w.title.trim()) return toast("Assessment Title is required", "warn");
-      const asg = state.assignments[w.assignmentIdx] || state.assignments[0];
+      let subjectId = w.subject_id;
+      let sectionId = w.section_id;
+      let termId = null;
+      if (state.assignments.length) {
+        const asg = state.assignments[w.assignmentIdx] || state.assignments[0];
+        subjectId = asg.subject_id;
+        sectionId = asg.section_id;
+        termId = asg.term_id;
+      } else {
+        if (!sectionId && state.allSections.length) sectionId = state.allSections[0].section_id;
+        if (!subjectId && state.allSubjects.length) subjectId = state.allSubjects[0].subject_id;
+        const secObj = state.allSections.find((s) => Number(s.section_id) === Number(sectionId));
+        termId = secObj ? secObj.term_id : 1;
+      }
+      if (!sectionId || !subjectId) {
+        return toast("Please select a Class/Section and Subject in Step 1.", "warn");
+      }
       const wsDate = new Date(w.window_start);
       const weDate = new Date(w.window_end);
       const payload = {
         title: w.title.trim(),
         description: w.description,
-        subject_id: asg.subject_id,
-        section_id: asg.section_id,
-        term_id: asg.term_id,
+        subject_id: Number(subjectId),
+        section_id: Number(sectionId),
+        term_id: Number(termId || 1),
+        is_open_access: Boolean(w.is_open_access || !state.assignments.length),
         assessment_date: w.assessment_date,
         start_time: w.start_time,
         window_start: Number.isNaN(wsDate.getTime()) ? new Date(Date.now() - 600000).toISOString() : wsDate.toISOString(),

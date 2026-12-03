@@ -177,8 +177,22 @@ class AssessmentCreate(BaseModel):
     require_seb_or_kiosk: bool = False
     offline_cache_allowed: bool = True
     pass_marks: float = Field(40.0, ge=0, le=100)
+    is_open_access: bool = False
     material_ids: List[int] = []
     questions: List[QuestionInput] = Field(..., min_length=1)
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    phone: str = ""
+    guardian_phone: Optional[str] = None
+    designation: Optional[str] = None
+    screen_reader_mode: Optional[bool] = None
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=6, max_length=120)
 
 
 class AccommodationUpsert(BaseModel):

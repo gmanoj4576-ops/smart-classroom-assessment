@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS assessments (
     assessment_date TEXT DEFAULT '',
     start_time TEXT DEFAULT '',
     attendance_finalized INTEGER NOT NULL DEFAULT 0,
+    is_open_access INTEGER NOT NULL DEFAULT 0,
     material_ids_json TEXT DEFAULT '[]',
     total_marks REAL NOT NULL DEFAULT 0,
     pass_marks REAL NOT NULL DEFAULT 40,
@@ -407,6 +408,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE assessments ADD COLUMN start_time TEXT DEFAULT ''")
         if "attendance_finalized" not in ass_cols:
             conn.execute("ALTER TABLE assessments ADD COLUMN attendance_finalized INTEGER NOT NULL DEFAULT 0")
+        if "is_open_access" not in ass_cols:
+            conn.execute("ALTER TABLE assessments ADD COLUMN is_open_access INTEGER NOT NULL DEFAULT 0")
         if "material_ids_json" not in ass_cols:
             conn.execute("ALTER TABLE assessments ADD COLUMN material_ids_json TEXT DEFAULT '[]'")
 

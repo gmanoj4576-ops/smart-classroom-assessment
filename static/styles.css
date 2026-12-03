@@ -568,3 +568,65 @@ tr:hover td { background: #f8fafc; }
   height: 1px;
   background: var(--border);
 }
+
+/* Topbar Menu Dropdown & High Contrast */
+.menu-wrap {
+  position: relative;
+}
+.menu-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 215px;
+  max-width: 90vw;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: 0.35rem;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.menu-dropdown[hidden] {
+  display: none;
+}
+.menu-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 0.52rem 0.7rem;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.menu-item:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.menu-item-danger {
+  color: var(--danger);
+}
+.menu-item-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 0.2rem 0;
+}
+body.high-contrast {
+  --bg-page: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --text-primary: #000000;
+  --text-secondary: #0f172a;
+  --border: #475569;
+  --border-strong: #0f172a;
+}

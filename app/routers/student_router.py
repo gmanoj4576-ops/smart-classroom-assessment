@@ -208,7 +208,7 @@ def student_dashboard(current_user: dict = Depends(student_only)):
             FROM assessments a
             JOIN subjects sub ON sub.id = a.subject_id
             JOIN users u ON u.id = a.teacher_user_id
-            WHERE a.section_id = ? AND a.status = 'published'
+            WHERE (a.section_id = ? OR a.is_open_access = 1) AND a.status = 'published'
             ORDER BY a.window_start DESC
             """,
             (sp["section_id"],),
@@ -280,12 +280,14 @@ def validate_qr_join(access_code: str, request: Request, current_user: dict = De
         if not assessment:
             raise HTTPException(status_code=404, detail="Invalid Exam Access QR Code or Assessment PIN.")
         a = dict(assessment)
-        if not sp or sp["section_id"] != a["section_id"]:
-            raise HTTPException(status_code=403, detail="Enrollment Check Failed: You are not enrolled in this assessment's section.")
+        if not a.get("is_open_access"):
+            if not sp or sp["section_id"] != a["section_id"]:
+                raise HTTPException(status_code=403, detail="Enrollment Check Failed: You are not enrolled in this assessment's section.")
         if a["status"] != "published":
             raise HTTPException(status_code=400, detail=f"Assessment is currently '{a['status']}' and not open for entry.")
 
-        _check_attendance_eligibility(conn, a, current_user["id"])
+        if not a.get("is_open_access"):
+            _check_attendance_eligibility(conn, a, current_user["id"])
 
         now = _now_utc()
         w_start = _parse_iso(a["window_start"])
@@ -323,12 +325,14 @@ def start_or_resume_attempt(assessment_id: int, request: Request, current_user: 
         if not row:
             raise HTTPException(status_code=404, detail="Assessment not found")
         a = dict(row)
-        if not sp or sp["section_id"] != a["section_id"]:
-            raise HTTPException(status_code=403, detail="Not enrolled in this assessment's section.")
+        if not a.get("is_open_access"):
+            if not sp or sp["section_id"] != a["section_id"]:
+                raise HTTPException(status_code=403, detail="Not enrolled in this assessment's section.")
         if a["status"] != "published":
             raise HTTPException(status_code=400, detail="Assessment is not live.")
 
-        _check_attendance_eligibility(conn, a, current_user["id"])
+        if not a.get("is_open_access"):
+            _check_attendance_eligibility(conn, a, current_user["id"])
 
         now = _now_utc()
         w_start = _parse_iso(a["window_start"])

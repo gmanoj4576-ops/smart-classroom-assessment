@@ -644,6 +644,117 @@ class TestInstitutionalPlatformE2E(unittest.TestCase):
             self.assertNotIn("FlateDecode", q["prompt"])
             self.assertTrue(len(q["prompt"]) > 20)
 
+    def test_08_unassigned_teacher_open_exam_and_profile_features(self):
+        # 1) Sign up an unassigned teacher directly (no class assignments yet)
+        admin_tok = self._login("admin@aurelia.edu", "Admin@2026")
+        new_teacher_res = self.client.post(
+            "/api/auth/signup",
+            json={
+                "role": "teacher",
+                "username": "unassigned.prof",
+                "email": "unassigned@aurelia.edu",
+                "full_name": "Prof. Unassigned",
+                "password": "Teacher@2026",
+                "employee_id": "FAC-999",
+                "department_id": 1,
+                "designation": "Visiting Lecturer",
+            },
+        )
+        self.assertEqual(new_teacher_res.status_code, 200, new_teacher_res.text)
+
+        # 2) Unassigned teacher logs in & sees empty assignments but populated all_sections/all_subjects
+        ut_tok = self._login("unassigned@aurelia.edu", "Teacher@2026")
+        asg_res = self.client.get("/api/teacher/assignments", headers=self._auth(ut_tok))
+        self.assertEqual(asg_res.status_code, 200, asg_res.text)
+        asg_data = asg_res.json()
+        self.assertEqual(len(asg_data["assignments"]), 0)
+        self.assertTrue(len(asg_data["all_sections"]) > 0)
+        self.assertTrue(len(asg_data["all_subjects"]) > 0)
+
+        sec_id = asg_data["all_sections"][0]["section_id"]
+        sub_id = asg_data["all_subjects"][0]["subject_id"]
+        term_id = asg_data["all_sections"][0]["term_id"] or 1
+        now = datetime.now(timezone.utc)
+
+        # 3) Unassigned teacher creates & publishes an open-access assessment
+        create_res = self.client.post(
+            "/api/teacher/assessments",
+            headers=self._auth(ut_tok),
+            json={
+                "title": "Open Recap Quiz",
+                "description": "Open to all students via PIN/QR",
+                "subject_id": sub_id,
+                "section_id": sec_id,
+                "term_id": term_id,
+                "is_open_access": True,
+                "assessment_date": now.date().isoformat(),
+                "start_time": "10:00",
+                "window_start": (now - timedelta(minutes=10)).isoformat(),
+                "window_end": (now + timedelta(days=2)).isoformat(),
+                "duration_minutes": 15,
+                "questions": [
+                    {
+                        "question_type": "mcq",
+                        "difficulty": "easy",
+                        "topic": "Recap",
+                        "prompt": "What does HTTP 200 represent?",
+                        "options": ["OK", "Not Found", "Server Error", "Redirect"],
+                        "correct_answer": "OK",
+                        "explanation": "200 OK indicates success.",
+                        "marks": 2,
+                        "order_index": 0,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(create_res.status_code, 200, create_res.text)
+        aid = create_res.json()["id"]
+
+        pub_res = self.client.post(
+            f"/api/teacher/assessments/{aid}/publish?auto_share_whatsapp=false",
+            headers=self._auth(ut_tok),
+        )
+        self.assertEqual(pub_res.status_code, 200, pub_res.text)
+        pin = pub_res.json()["assessment_pin"]
+
+        # 4) Student joins and starts open-access assessment using PIN
+        stu_tok = self._login("aarav.mehta@aurelia.edu", "Pass@001")
+        join_res = self.client.get(f"/api/student/join/{pin}", headers=self._auth(stu_tok))
+        self.assertEqual(join_res.status_code, 200, join_res.text)
+        self.assertEqual(join_res.json()["assessment"]["id"], aid)
+
+        start_res = self.client.post(
+            f"/api/student/assessments/{aid}/start",
+            headers=self._auth(stu_tok),
+        )
+        self.assertEqual(start_res.status_code, 200, start_res.text)
+
+        # 5) Profile GET/PUT & change password + admin sync endpoint
+        for tok in (admin_tok, ut_tok, stu_tok):
+            p_res = self.client.get("/api/auth/profile", headers=self._auth(tok))
+            self.assertEqual(p_res.status_code, 200, p_res.text)
+            self.assertIn("stats", p_res.json())
+
+        upd_res = self.client.put(
+            "/api/auth/profile",
+            headers=self._auth(ut_tok),
+            json={"full_name": "Prof. Unassigned Updated", "designation": "Senior Lecturer"},
+        )
+        self.assertEqual(upd_res.status_code, 200, upd_res.text)
+        self.assertEqual(upd_res.json()["user"]["full_name"], "Prof. Unassigned Updated")
+
+        pw_res = self.client.post(
+            "/api/auth/change-password",
+            headers=self._auth(ut_tok),
+            json={"current_password": "Teacher@2026", "new_password": "Teacher@2027"},
+        )
+        self.assertEqual(pw_res.status_code, 200, pw_res.text)
+        ut_tok2 = self._login("unassigned@aurelia.edu", "Teacher@2027")
+        self.assertTrue(bool(ut_tok2))
+
+        sync_res = self.client.post("/api/admin/sync-mongodb", headers=self._auth(admin_tok))
+        self.assertEqual(sync_res.status_code, 200, sync_res.text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,7 @@ from app.schemas import (
 from app.services.ai_question_service import generate_questions_from_material
 from app.services.export_service import build_csv_bytes, build_pdf_summary_bytes, build_xlsx_bytes
 from app.services.material_parser import extract_material_text
+from app.services.mongo_service import sync_tables_to_mongodb
 from app.services.whatsapp_service import dispatch_whatsapp_event
 
 router = APIRouter(prefix="/api/teacher", tags=["Teacher"])
@@ -183,8 +184,27 @@ def get_teacher_assignments(current_user: dict = Depends(teacher_only)):
                 ).fetchall()
             ]
         policy = conn.execute("SELECT * FROM institutional_policies WHERE id = 1").fetchone()
+        all_sections = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT sec.id AS section_id, sec.name AS section_name, c.id AS class_id, c.name AS class_name,
+                       p.code AS programme_code, c.term_id
+                FROM sections sec
+                JOIN classes c ON c.id = sec.class_id
+                JOIN programmes p ON p.id = c.programme_id
+                ORDER BY p.code, c.year_number, sec.name
+                """
+            ).fetchall()
+        ]
+        all_subjects = [
+            dict(r)
+            for r in conn.execute("SELECT id AS subject_id, code AS subject_code, name AS subject_name, class_id FROM subjects ORDER BY code").fetchall()
+        ]
         return {
             "assignments": assignments,
+            "all_sections": all_sections,
+            "all_subjects": all_subjects,
             "students": students,
             "policy_defaults": dict(policy) if policy else {},
         }
@@ -394,8 +414,7 @@ def create_assessment(payload: AssessmentCreate, current_user: dict = Depends(te
             """,
             (current_user["id"], payload.section_id, payload.subject_id),
         ).fetchone()
-        if not assigned:
-            raise HTTPException(status_code=403, detail="You are not assigned to this subject & section.")
+        is_open = 1 if (payload.is_open_access or not assigned) else 0
 
         total_marks = sum(q.marks for q in payload.questions)
         access_code = f"EX-{secrets.token_hex(3).upper()}"
@@ -410,8 +429,8 @@ def create_assessment(payload: AssessmentCreate, current_user: dict = Depends(te
                 result_release_at, show_answer_key, show_explanations, show_leaderboard,
                 require_fullscreen, block_clipboard_shortcuts, require_seb_or_kiosk,
                 offline_cache_allowed, access_code, assessment_pin, assessment_date, start_time,
-                material_ids_json, total_marks, pass_marks
-            ) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                is_open_access, material_ids_json, total_marks, pass_marks
+            ) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.title.strip(),
@@ -444,6 +463,7 @@ def create_assessment(payload: AssessmentCreate, current_user: dict = Depends(te
                 pin,
                 payload.assessment_date,
                 payload.start_time,
+                is_open,
                 json.dumps(payload.material_ids),
                 total_marks,
                 payload.pass_marks,
@@ -652,6 +672,7 @@ def publish_assessment(
 
     with db_session() as conn:
         updated = dict(conn.execute("SELECT * FROM assessments WHERE id = ?", (assessment_id,)).fetchone())
+    sync_tables_to_mongodb(["assessments", "questions", "whatsapp_dispatches"])
     return {
         "assessment": updated,
         "assessment_pin": updated["assessment_pin"],
