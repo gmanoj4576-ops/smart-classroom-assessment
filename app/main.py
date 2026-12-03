@@ -25,7 +25,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Aurelia Assess — Institutional Online Assessment & Examination Platform",
+    title="ClassRecap Daily — Recap Today's Class with Daily Assessment",
     version="1.0.0",
     lifespan=lifespan,
 )

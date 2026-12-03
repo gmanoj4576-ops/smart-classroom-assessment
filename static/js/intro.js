@@ -18,9 +18,9 @@ export function playStartupIntro(durationMs = 3800) {
     overlay.innerHTML = `
       <canvas id="intro-motion-canvas" class="intro-canvas" aria-hidden="true"></canvas>
       <div class="intro-hud">
-        <span class="intro-badge">Institutional Assessment Engine</span>
-        <h1 class="intro-title">Aurelia Assess</h1>
-        <p class="intro-subtitle">Initializing Proctored Exam Portal, QR Access &amp; WhatsApp Sync…</p>
+        <span class="intro-badge">Daily Classroom Recap</span>
+        <h1 class="intro-title">ClassRecap Daily</h1>
+        <p class="intro-subtitle">Recap Today's Class with Daily Assessment…</p>
         <div class="intro-progress-wrap" aria-hidden="true">
           <div id="intro-progress-bar" class="intro-progress-bar"></div>
         </div>

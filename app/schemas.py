@@ -287,6 +287,8 @@ class AIGenerateRequest(BaseModel):
     question_types: List[str] = Field(default_factory=lambda: ["mcq", "true_false"])
     marks_per_question: float = Field(2.0, gt=0)
     per_question_seconds: int = Field(45, ge=0, le=600)
+    ai_provider: str = Field("auto", pattern="^(auto|gemini|openai)$")
+    api_key: Optional[str] = None
 
 
 class AttendanceItem(BaseModel):

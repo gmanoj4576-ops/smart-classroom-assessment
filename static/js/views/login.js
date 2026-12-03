@@ -12,8 +12,9 @@ export async function renderLoginView(root, { pendingJoinCode, onAuthenticated, 
     <div style="min-height:100vh;display:grid;place-items:center;padding:1.5rem;background:linear-gradient(135deg,#0f172a 0%,#1e293b 60%,#0f172a 100%);">
       <div class="card" style="width:100%;max-width:420px;padding:2rem 1.85rem;box-shadow:var(--shadow-lg);">
         <div style="text-align:center;margin-bottom:1.5rem;">
-          <div class="brand-mark" style="margin:0 auto 0.75rem;width:46px;height:46px;font-size:1.1rem;">AA</div>
-          <h1 style="margin:0;font-size:1.55rem;color:var(--text-primary);">Aurelia Assess</h1>
+          <div class="brand-mark" style="margin:0 auto 0.75rem;width:46px;height:46px;font-size:1.1rem;">CR</div>
+          <h1 style="margin:0;font-size:1.45rem;color:var(--text-primary);">ClassRecap Daily</h1>
+          <p style="margin:0.25rem 0 0;font-size:0.78rem;color:var(--text-muted);">Recap Today's Class with Daily Assessment</p>
         </div>
 
         ${

@@ -344,6 +344,8 @@ def ai_generate_questions(payload: AIGenerateRequest, current_user: dict = Depen
             question_types=payload.question_types,
             marks_per_question=payload.marks_per_question,
             per_question_seconds=payload.per_question_seconds,
+            ai_provider=payload.ai_provider,
+            api_key=payload.api_key,
         )
         return {
             **result,

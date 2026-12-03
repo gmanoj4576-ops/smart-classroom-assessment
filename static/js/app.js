@@ -21,15 +21,15 @@ async function renderAuthenticatedShell(user) {
   appRoot.innerHTML = `
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark">AA</div>
+        <div class="brand-mark">CR</div>
         <div>
-          <div class="brand-title">Aurelia Assess</div>
-          <div class="brand-sub">Institutional Online Assessment &amp; Examination Platform</div>
+          <div class="brand-title">ClassRecap Daily</div>
+          <div class="brand-sub">Recap Today's Class with Daily Assessment</div>
         </div>
       </div>
       <div class="topbar-right">
         <span class="role-pill ${esc(user.role)}">${esc(roleDisplayLabel(user.role))}</span>
-        <span style="font-size:0.84rem;color:#cbd5e1;">${esc(user.email)}</span>
+        <span class="topbar-email">${esc(user.email)}</span>
         <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
       </div>
     </header>

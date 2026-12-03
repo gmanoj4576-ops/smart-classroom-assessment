@@ -209,18 +209,22 @@ def _try_external_llm(
     question_types: List[str],
     marks_per_question: float,
     per_question_seconds: int,
+    ai_provider: str = "auto",
+    api_key: Optional[str] = None,
 ) -> Tuple[str, List[Dict[str, Any]]]:
     system_prompt = (
-        f"Generate {num_questions} clear, accurate, college-level examination questions strictly based on the course material below.\n"
+        f"Generate {num_questions} clear, accurate, college-level examination questions from the subject content below.\n"
+        f"CRITICAL STYLE RULE: Write direct exam questions. NEVER write phrases like 'Based on the uploaded document', 'According to the material', or 'In the provided text'.\n"
         f"Allowed question_type values: {', '.join(question_types)} ('mcq' or 'true_false').\n"
         f"Difficulty: {difficulty}. Marks per question: {marks_per_question}.\n"
         f"{f'Focus topic: {topic}.' if topic else ''}\n"
         f"Return ONLY a JSON array of objects with keys: question_type, difficulty, topic, prompt, options (4 distinct plausible options for mcq, ['True','False'] for true_false), correct_answer, explanation.\n\n"
-        f"MATERIAL:\n{source_text[:12000]}"
+        f"CONTENT:\n{source_text[:12000]}"
     )
 
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if gemini_key:
+    custom_key = (api_key or "").strip()
+    gemini_key = custom_key if (ai_provider == "gemini" or (ai_provider == "auto" and custom_key.startswith("AIza"))) else os.environ.get("GEMINI_API_KEY", "").strip()
+    if gemini_key and ai_provider in ("auto", "gemini"):
         try:
             resp = httpx.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}",
@@ -235,8 +239,8 @@ def _try_external_llm(
         except Exception:
             pass
 
-    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
-    if openai_key:
+    openai_key = custom_key if (ai_provider == "openai" or (ai_provider == "auto" and custom_key.startswith("sk-"))) else os.environ.get("OPENAI_API_KEY", "").strip()
+    if openai_key and ai_provider in ("auto", "openai"):
         try:
             resp = httpx.post(
                 "https://api.openai.com/v1/chat/completions",
@@ -298,13 +302,15 @@ def generate_questions_from_material(
     question_types: Optional[List[str]] = None,
     marks_per_question: float = 2.0,
     per_question_seconds: int = 45,
+    ai_provider: str = "auto",
+    api_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     qtypes = [qt for qt in (question_types or ["mcq", "true_false"]) if qt in ("mcq", "true_false")]
     if not qtypes:
         qtypes = ["mcq", "true_false"]
 
     engine, llm_qs = _try_external_llm(
-        source_text, topic, num_questions, difficulty, qtypes, marks_per_question, per_question_seconds
+        source_text, topic, num_questions, difficulty, qtypes, marks_per_question, per_question_seconds, ai_provider, api_key
     )
     if llm_qs:
         return {"engine": engine, "questions": llm_qs}
@@ -381,7 +387,7 @@ def generate_questions_from_material(
             elif ap:
                 subj, verb_base, correct_obj = ap
                 subj_fmt = _format_subject(subj)
-                prompt = f"According to the material, what does {subj_fmt} {verb_base}?"
+                prompt = f"What does {subj_fmt} {verb_base}?"
                 pool = [a[3] for a in act_pairs if a[3].lower() != correct_obj.lower()]
                 if len(pool) < 3:
                     pool += [p[2] for p in def_pairs]
@@ -393,13 +399,14 @@ def generate_questions_from_material(
                 distractors = pick_distractors(correct_obj, pool, fallbacks)
                 correct_opt = correct_obj
             else:
-                prompt = "Based on the uploaded lecture material, which of the following statements is true?"
+                topic_label = topic.strip() or "this topic"
+                prompt = f"Which of the following statements about {topic_label} is correct?"
                 correct_opt = sent
                 other_false = [fs for fs in false_statements if fs.lower() != sent.lower()]
                 fallbacks = [
-                    "The method described in this unit always runs in O(1) constant time regardless of input size.",
-                    "The described concept ignores boundary conditions and never requires structured state.",
-                    "None of the above statements are supported by the material.",
+                    "It always runs in O(1) constant time regardless of input size.",
+                    "It ignores boundary conditions and never requires structured state.",
+                    "None of the above.",
                 ]
                 distractors = pick_distractors(correct_opt, other_false, fallbacks)
 

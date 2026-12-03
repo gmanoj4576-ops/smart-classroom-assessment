@@ -205,7 +205,7 @@ export async function renderTeacherView(container, user) {
       <div class="card">
         <div class="card-header">
           <div><h3 class="card-title">Class Roster &amp; Student Search</h3><p class="card-sub">Search students by registration number or name</p></div>
-          <input id="stu-search-box" value="${esc(state.studentSearch)}" placeholder="Search registration no or name..." style="padding:0.45rem 0.7rem;border:1px solid var(--border-strong);border-radius:6px;min-width:240px;" />
+          <input id="stu-search-box" value="${esc(state.studentSearch)}" placeholder="Search registration no or name..." style="padding:0.45rem 0.7rem;border:1px solid var(--border-strong);border-radius:6px;width:100%;max-width:280px;" />
         </div>
         <div class="table-wrap">
           <table>
@@ -589,6 +589,11 @@ export async function renderTeacherView(container, user) {
       `;
       body.querySelector("#mat-upload-form").onsubmit = async (e) => {
         e.preventDefault();
+        const fileInput = e.target.querySelector('input[type="file"]');
+        const fileObj = fileInput?.files?.[0];
+        if (fileObj && fileObj.size > 4.2 * 1024 * 1024) {
+          return toast("File exceeds 4.2 MB limit. Please upload a smaller PDF/PPTX/DOCX or paste lecture notes.", "warn", 6000);
+        }
         const fd = new FormData(e.target);
         const asg = state.assignments[w.assignmentIdx];
         if (asg) fd.append("subject_id", String(asg.subject_id));
@@ -627,9 +632,11 @@ export async function renderTeacherView(container, user) {
         };
       });
     } else if (state.wizardStep === 4) {
+      const savedAiKey = localStorage.getItem("classrecap_ai_key") || "";
+      const savedAiProv = localStorage.getItem("classrecap_ai_provider") || "auto";
       body.innerHTML = `
         <div class="badge badge-amber" style="display:block;padding:0.65rem;border-radius:8px;margin-bottom:0.9rem;">
-          Teacher Approval Policy: AI generates draft questions strictly from your selected materials. Nothing is published until you review and approve in Step 5.
+          Teacher Approval Policy: AI generates draft questions from your selected materials. Review and edit in Step 5 before publishing.
         </div>
         <div class="form-grid">
           <div class="field"><label>Number of Questions</label><input id="ai-cnt" type="number" min="1" max="30" value="${w.aiCount}" /></div>
@@ -651,9 +658,18 @@ export async function renderTeacherView(container, user) {
               <label class="checkbox-row" style="flex:1;"><input type="checkbox" id="ai-tf" ${w.aiTf ? "checked" : ""} /> True/False</label>
             </div>
           </div>
+          <div class="field"><label>AI Engine</label>
+            <select id="ai-provider">
+              <option value="auto" ${savedAiProv === "auto" ? "selected" : ""}>Auto (Gemini / OpenAI if key set)</option>
+              <option value="gemini" ${savedAiProv === "gemini" ? "selected" : ""}>Google Gemini API</option>
+              <option value="openai" ${savedAiProv === "openai" ? "selected" : ""}>OpenAI API</option>
+            </select>
+          </div>
+          <div class="field"><label>Gemini or OpenAI API Key (Optional)</label><input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="AIza... or sk-..." /></div>
+          <div class="field" style="grid-column:1/-1;"><label>Quick Class Recap Notes (Optional if no file uploaded)</label><textarea id="ai-notes" rows="3" placeholder="Paste today's class summary or key points here...">${esc(w.rawNotes)}</textarea></div>
         </div>
-        <div style="display:flex;gap:0.6rem;margin-top:1rem;">
-          <button type="button" class="btn btn-primary" id="run-ai-gen-btn">Generate Draft Questions from Material</button>
+        <div style="display:flex;gap:0.6rem;margin-top:1rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="run-ai-gen-btn">Generate Draft Questions</button>
           <button type="button" class="btn btn-outline" id="replace-ai-gen-btn">Regenerate &amp; Replace Existing</button>
         </div>
       `;
@@ -665,6 +681,12 @@ export async function renderTeacherView(container, user) {
         w.aiTopic = body.querySelector("#ai-topic").value;
         w.aiMcq = body.querySelector("#ai-mcq").checked;
         w.aiTf = body.querySelector("#ai-tf").checked;
+        w.rawNotes = body.querySelector("#ai-notes").value;
+        const aiProv = body.querySelector("#ai-provider").value;
+        const aiKey = body.querySelector("#ai-key").value.trim();
+        localStorage.setItem("classrecap_ai_provider", aiProv);
+        if (aiKey) localStorage.setItem("classrecap_ai_key", aiKey);
+
         const qtypes = [];
         if (w.aiMcq) qtypes.push("mcq");
         if (w.aiTf) qtypes.push("true_false");
@@ -681,6 +703,8 @@ export async function renderTeacherView(container, user) {
               question_types: qtypes.length ? qtypes : ["mcq"],
               marks_per_question: w.aiMarks,
               per_question_seconds: w.aiPerQSec,
+              ai_provider: aiProv,
+              api_key: aiKey || null,
             }),
           });
           if (replace) state.builderQuestions = res.questions;
