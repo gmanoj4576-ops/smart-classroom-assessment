@@ -1,16 +1,20 @@
 import { api, downloadFile, esc, openModal, toast } from "../api.js";
 
-const TEACHER_TABS = [
-  { id: "dashboard", label: "Dashboard & Classes" },
-  { id: "assessments", label: "Assessments & Attendance" },
-  { id: "create", label: "Create Assessment (AI Wizard)" },
-  { id: "monitor", label: "Live Monitor & Reports" },
-  { id: "whatsapp", label: "WhatsApp Dispatch Log" },
+const TEACHER_SECTIONS = [
+  { id: "dashboard", icon: "🏠", label: "Dashboard" },
+  { id: "assessments", icon: "📝", label: "Assessments & Attendance" },
+  { id: "create", icon: "✨", label: "Create Assessment" },
+  { id: "monitor", icon: "📊", label: "Live Monitor & Reports" },
+  { id: "whatsapp", icon: "💬", label: "WhatsApp Dispatch" },
 ];
 
-export async function renderTeacherView(container, user) {
-  let activeTab = "dashboard";
+export async function renderTeacherView(container, user, options = {}) {
+  const { setPortalMenu, initialSection } = options;
+  let activeTab = initialSection && TEACHER_SECTIONS.some((s) => s.id === initialSection) ? initialSection : "dashboard";
+  let assessmentFilter = "all";
+  let assessmentSearch = "";
   const now = new Date();
+
   const state = {
     dash: null,
     assignments: [],
@@ -35,7 +39,7 @@ export async function renderTeacherView(container, user) {
       start_time: now.toTimeString().slice(0, 5),
       window_start: new Date(now.getTime() - 10 * 60000).toISOString().slice(0, 16),
       window_end: new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 16),
-      duration_minutes: 30,
+      duration_minutes: Number(localStorage.getItem("cr_default_duration") || 30),
       per_question_seconds: 0,
       pass_marks: 40,
       description: "",
@@ -59,7 +63,7 @@ export async function renderTeacherView(container, user) {
       show_answer_key: "after_release",
       show_explanations: true,
       show_leaderboard: true,
-      require_fullscreen: true,
+      require_fullscreen: localStorage.getItem("cr_default_fullscreen") !== "0",
       block_clipboard_shortcuts: true,
       require_seb_or_kiosk: false,
     },
@@ -103,12 +107,8 @@ export async function renderTeacherView(container, user) {
     state.allSubjects = asg.all_subjects || [];
     if (!state.assignments.length) {
       state.wizard.is_open_access = true;
-      if (!state.wizard.section_id && state.allSections.length) {
-        state.wizard.section_id = state.allSections[0].section_id;
-      }
-      if (!state.wizard.subject_id && state.allSubjects.length) {
-        state.wizard.subject_id = state.allSubjects[0].subject_id;
-      }
+      if (!state.wizard.section_id && state.allSections.length) state.wizard.section_id = state.allSections[0].section_id;
+      if (!state.wizard.subject_id && state.allSubjects.length) state.wizard.subject_id = state.allSubjects[0].subject_id;
     }
     state.students = asg.students || [];
     state.policyDefaults = asg.policy_defaults || {};
@@ -123,21 +123,41 @@ export async function renderTeacherView(container, user) {
     }
   }
 
+  function syncMenu() {
+    if (!setPortalMenu) return;
+    setPortalMenu(
+      TEACHER_SECTIONS.map((s) => ({
+        id: s.id,
+        icon: s.icon,
+        label: s.label,
+        active: activeTab === s.id,
+        onSelect: () => {
+          activeTab = s.id;
+          render();
+        },
+      }))
+    );
+  }
+
   function render() {
+    syncMenu();
+    const curSec = TEACHER_SECTIONS.find((s) => s.id === activeTab) || TEACHER_SECTIONS[0];
     container.innerHTML = `
-      <div class="workspace">
-        <aside class="sidebar" aria-label="Teacher Navigation">
-          <div class="nav-section-label">Teacher Portal</div>
-          <div class="nav-list">
-            ${TEACHER_TABS.map(
-              (t) => `<button type="button" class="nav-item ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${esc(t.label)}</button>`
+      <div class="ct-shell">
+        <div class="ct-subnav">
+          <div class="ct-subnav-left">
+            <span class="ct-breadcrumb">Faculty Console</span>
+            <span class="ct-sep">/</span>
+            <strong class="ct-current">${esc(curSec.icon)} ${esc(curSec.label)}</strong>
+          </div>
+          <div class="ct-tabs" role="tablist" aria-label="Teacher Sections">
+            ${TEACHER_SECTIONS.map(
+              (t) =>
+                `<button type="button" class="ct-tab ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${esc(t.label)}</button>`
             ).join("")}
           </div>
-          <div style="margin-top:1rem;padding-top:0.75rem;border-top:1px solid var(--border);font-size:0.76rem;color:var(--text-muted);">
-            Faculty<br><strong style="color:var(--text-primary);">${esc(user.full_name)}</strong>
-          </div>
-        </aside>
-        <section class="main-content" id="teacher-tab-body"></section>
+        </div>
+        <section id="teacher-tab-body"></section>
       </div>
     `;
 
@@ -162,42 +182,112 @@ export async function renderTeacherView(container, user) {
     const filteredStudents = state.students.filter(
       (s) => !q || s.full_name.toLowerCase().includes(q) || s.roll_number.toLowerCase().includes(q)
     );
+    const recentAssessments = state.assessments.slice(0, 4);
 
     el.innerHTML = `
-      <div class="grid-4" style="grid-template-columns:repeat(auto-fit,minmax(165px,1fr));">
-        <div class="kpi-card"><div class="kpi-label">Assigned Classes</div><div class="kpi-value">${d.assigned_classes_count}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Assigned Subjects</div><div class="kpi-value">${d.assigned_subjects_count}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Total Students</div><div class="kpi-value">${d.total_students}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Active / Upcoming</div><div class="kpi-value">${d.active_assessments} / ${d.upcoming_assessments}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Completed</div><div class="kpi-value">${d.completed_assessments}</div></div>
+      <div class="ct-hero">
+        <div>
+          <div class="ct-hero-kicker">Welcome back, ${esc(user.full_name)}</div>
+          <h1 class="ct-hero-title">Daily Class Recap &amp; Assessment Studio</h1>
+          <p class="ct-hero-sub">Create AI-assisted quizzes in minutes, share a PIN or QR code with any student, and monitor results live.</p>
+        </div>
+        <div class="ct-hero-actions">
+          <button type="button" class="btn btn-primary" id="dash-new-exam">+ Create Assessment</button>
+          <button type="button" class="btn btn-outline" id="dash-view-mon" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.28);">Live Monitor</button>
+        </div>
       </div>
 
-      <div class="grid-2">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Active Assessments</div>
+          <div class="kpi-value">${d.active_assessments}</div>
+          <div class="kpi-sub">${d.upcoming_assessments} upcoming</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Completed</div>
+          <div class="kpi-value">${d.completed_assessments}</div>
+          <div class="kpi-sub">${state.assessments.length} total created</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Assigned Classes</div>
+          <div class="kpi-value">${d.assigned_classes_count}</div>
+          <div class="kpi-sub">${d.assigned_subjects_count} subjects</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Enrolled Students</div>
+          <div class="kpi-value">${d.total_students}</div>
+          <div class="kpi-sub">Open Access also supported</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Recent Assessments</h2>
+            <p class="card-sub">Quick access to PINs, QR codes, attendance, and live results</p>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="dash-all-ass">View All (${state.assessments.length})</button>
+        </div>
+        <div class="ct-contest-grid">
+          ${
+            recentAssessments.length
+              ? recentAssessments
+                  .map(
+                    (a) => `
+                <div class="ct-contest-card">
+                  <div class="ct-contest-top">
+                    <span class="badge ${a.status === "published" ? "badge-emerald" : "badge-amber"}">${esc(a.status.toUpperCase())}</span>
+                    <span class="mono ct-pin-pill">PIN: ${esc(a.assessment_pin || "DRAFT")}</span>
+                  </div>
+                  <h3 class="ct-contest-title">${esc(a.title)}</h3>
+                  <div class="ct-contest-meta">
+                    ${esc(a.subject_code)} · ${esc(a.class_name)} (Sec ${esc(a.section_name)}) · ${a.question_count} Qs · ${a.duration_minutes}m
+                  </div>
+                  <div class="ct-contest-actions">
+                    ${
+                      a.status === "published"
+                        ? `<button type="button" class="btn btn-outline btn-sm d-qr-btn" data-id="${a.id}" data-code="${esc(a.access_code)}" data-pin="${esc(a.assessment_pin || "")}" data-title="${esc(a.title)}">QR &amp; PIN</button>`
+                        : `<button type="button" class="btn btn-emerald btn-sm d-pub-btn" data-id="${a.id}">Publish</button>`
+                    }
+                    <button type="button" class="btn btn-primary btn-sm d-mon-btn" data-id="${a.id}">Monitor (${a.attempt_count})</button>
+                  </div>
+                </div>`
+                  )
+                  .join("")
+              : `<div style="padding:1rem;color:var(--text-muted);">No assessments yet. Click <strong>+ Create Assessment</strong> above to publish your first quiz!</div>`
+          }
+        </div>
+      </div>
+
+      <div class="split-2">
         <div class="card">
           <div class="card-header">
-            <div><h2 class="card-title">Assigned Classes &amp; Subjects</h2><p class="card-sub">Classes allocated to you for assessments and attendance</p></div>
-            <button type="button" class="btn btn-primary btn-sm" id="dash-new-exam">+ New AI Assessment</button>
+            <div><h2 class="card-title">Assigned Classes &amp; Groups</h2><p class="card-sub">Your allocated classes and WhatsApp channels</p></div>
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Class &amp; Section</th><th>Subject</th><th>WhatsApp Group</th></tr></thead>
+              <thead><tr><th>Class &amp; Section</th><th>Subject</th><th>WhatsApp</th></tr></thead>
               <tbody>
-                ${state.assignments
-                  .map(
-                    (a) => `<tr>
-                    <td>${esc(a.class_name)} (Sec ${esc(a.section_name)})</td>
-                    <td><strong>${esc(a.subject_code)}</strong> — ${esc(a.subject_name)}</td>
-                    <td>${a.whatsapp_group_name ? `<span class="badge badge-green">${esc(a.whatsapp_group_name)}</span>` : "—"}</td>
-                  </tr>`
-                  )
-                  .join("")}
+                ${
+                  state.assignments.length
+                    ? state.assignments
+                        .map(
+                          (a) => `<tr>
+                          <td>${esc(a.class_name)} (Sec ${esc(a.section_name)})</td>
+                          <td><strong>${esc(a.subject_code)}</strong> — ${esc(a.subject_name)}</td>
+                          <td>${a.whatsapp_group_name ? `<span class="badge badge-emerald">${esc(a.whatsapp_group_name)}</span>` : "—"}</td>
+                        </tr>`
+                        )
+                        .join("")
+                    : `<tr><td colspan="3">No assigned classes yet — you can still publish <strong>Open Access</strong> assessments for any student with PIN/QR.</td></tr>`
+                }
               </tbody>
             </table>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Recent Released Results</h3></div>
+          <div class="card-header"><h2 class="card-title">Recent Released Results</h2></div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Assessment</th><th>Attempts</th><th>Avg</th><th>High / Low</th></tr></thead>
@@ -220,12 +310,12 @@ export async function renderTeacherView(container, user) {
 
       <div class="card">
         <div class="card-header">
-          <div><h3 class="card-title">Class Roster &amp; Student Search</h3><p class="card-sub">Search students by registration number or name</p></div>
-          <input id="stu-search-box" value="${esc(state.studentSearch)}" placeholder="Search registration no or name..." style="padding:0.45rem 0.7rem;border:1px solid var(--border-strong);border-radius:6px;width:100%;max-width:280px;" />
+          <div><h3 class="card-title">Student Roster</h3><p class="card-sub">Search students by roll number or name</p></div>
+          <input id="stu-search-box" value="${esc(state.studentSearch)}" placeholder="Search roll no or name..." style="padding:0.45rem 0.7rem;border:1px solid var(--border-strong);border-radius:8px;width:100%;max-width:260px;" />
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Reg / Roll No</th><th>Name</th><th>Email</th><th>Accommodations</th></tr></thead>
+            <thead><tr><th>Roll No</th><th>Name</th><th>Email</th><th>Accommodations</th></tr></thead>
             <tbody>
               ${filteredStudents
                 .map(
@@ -247,51 +337,116 @@ export async function renderTeacherView(container, user) {
       activeTab = "create";
       render();
     };
+    el.querySelector("#dash-view-mon").onclick = () => {
+      activeTab = "monitor";
+      render();
+    };
+    el.querySelector("#dash-all-ass").onclick = () => {
+      activeTab = "assessments";
+      render();
+    };
+    el.querySelectorAll(".d-qr-btn").forEach((b) => {
+      b.onclick = () => showQrModal(Number(b.dataset.id), b.dataset.code, b.dataset.pin, b.dataset.title);
+    });
+    el.querySelectorAll(".d-pub-btn").forEach((b) => {
+      b.onclick = () => publishAssessmentById(Number(b.dataset.id), b);
+    });
+    el.querySelectorAll(".d-mon-btn").forEach((b) => {
+      b.onclick = async () => {
+        state.selectedAssessmentId = Number(b.dataset.id);
+        state.monitorData = await api(`/api/teacher/assessments/${state.selectedAssessmentId}/monitor`);
+        activeTab = "monitor";
+        render();
+      };
+    });
     el.querySelector("#stu-search-box").oninput = (e) => {
       state.studentSearch = e.target.value;
       renderDashboard(el);
     };
   }
 
+  async function publishAssessmentById(id, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api(`/api/teacher/assessments/${id}/publish?auto_share_whatsapp=true`, { method: "POST" });
+      toast(`Published! PIN: ${res.assessment_pin}`, "success");
+      await loadAll();
+      render();
+      showQrModal(res.assessment.id, res.assessment.access_code, res.assessment.assessment_pin, res.assessment.title);
+    } catch (err) {
+      toast(err.message, "danger");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function renderAssessments(el) {
+    const q = assessmentSearch.trim().toLowerCase();
+    const list = state.assessments.filter((a) => {
+      if (assessmentFilter === "published" && a.status !== "published") return false;
+      if (assessmentFilter === "draft" && a.status === "published") return false;
+      if (assessmentFilter === "released" && !a.results_released) return false;
+      if (q && !a.title.toLowerCase().includes(q) && !(a.subject_code || "").toLowerCase().includes(q)) return false;
+      return true;
+    });
+
     el.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Assessments, Attendance, PINs &amp; QR Codes</h2>
-            <p class="card-sub">Mark per-assessment attendance, publish to generate PIN + QR, monitor live, and release results</p>
+            <h2 class="card-title">Assessments &amp; Attendance</h2>
+            <p class="card-sub">Manage drafts, publish PIN + QR codes, mark attendance, and release scores</p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="goto-create-btn">+ 7-Step Assessment Wizard</button>
+          <button type="button" class="btn btn-primary btn-sm" id="goto-create-btn">+ Create Assessment</button>
         </div>
-        <div style="display:flex;flex-direction:column;gap:0.9rem;">
-          ${state.assessments
-            .map(
-              (a) => `
-            <div class="card" style="padding:1rem;background:var(--bg-subtle);">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;">
-                <div>
-                  <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
-                    <strong style="font-size:1rem;">${esc(a.title)}</strong>
-                    <span class="badge ${a.status === "published" ? "badge-green" : "badge-amber"}">${esc(a.status.toUpperCase())}</span>
-                    <span class="badge ${a.attendance_finalized ? "badge-green" : "badge-amber"}">${a.attendance_finalized ? `Attendance Finalized (${a.present_count} Present)` : "Attendance Pending"}</span>
+
+        <div class="ct-filter-bar">
+          <div class="ct-filter-pills">
+            ${[
+              ["all", `All (${state.assessments.length})`],
+              ["published", "Published"],
+              ["draft", "Drafts"],
+              ["released", "Results Released"],
+            ]
+              .map(
+                ([fid, flabel]) =>
+                  `<button type="button" class="ct-pill ${assessmentFilter === fid ? "active" : ""}" data-afilt="${fid}">${flabel}</button>`
+              )
+              .join("")}
+          </div>
+          <input id="ass-search-inp" value="${esc(assessmentSearch)}" placeholder="Search title or subject..." style="padding:0.45rem 0.75rem;border:1px solid var(--border-strong);border-radius:8px;min-width:210px;" />
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:0.85rem;">
+          ${
+            list
+              .map(
+                (a) => `
+              <div class="ct-contest-row">
+                <div style="flex:1;min-width:220px;">
+                  <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+                    <strong style="font-size:1.02rem;">${esc(a.title)}</strong>
+                    <span class="badge ${a.status === "published" ? "badge-emerald" : "badge-amber"}">${esc(a.status.toUpperCase())}</span>
+                    ${a.is_open_access ? `<span class="badge badge-sky">Open Access</span>` : ""}
+                    <span class="badge ${a.attendance_finalized ? "badge-emerald" : ""}">${a.attendance_finalized ? `Attendance: ${a.present_count} Present` : "Attendance Optional/Pending"}</span>
                     <span class="badge ${a.results_released ? "badge-blue" : ""}">${a.results_released ? "Results Released" : "Results Hidden"}</span>
                   </div>
-                  <div style="font-size:0.82rem;color:var(--text-secondary);margin-top:0.35rem;">
+                  <div style="font-size:0.83rem;color:var(--text-secondary);margin-top:0.35rem;">
                     ${esc(a.subject_code)} · ${esc(a.class_name)} (Sec ${esc(a.section_name)}) ·
                     ${a.question_count} Questions · ${a.duration_minutes} min · Attempts: ${a.attempt_count}
                   </div>
                   <div class="mono" style="font-size:0.78rem;color:var(--text-muted);margin-top:0.25rem;">
-                    PIN: <strong>${esc(a.assessment_pin || "—")}</strong> · QR Code: <strong>${esc(a.access_code)}</strong>
+                    PIN: <strong>${esc(a.assessment_pin || "—")}</strong> · Code: <strong>${esc(a.access_code)}</strong>
                   </div>
                 </div>
-                <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-outline btn-sm att-btn" data-id="${a.id}">Mark Attendance</button>
+                <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm att-btn" data-id="${a.id}">Attendance</button>
                   ${
                     a.status !== "published"
                       ? `<button type="button" class="btn btn-emerald btn-sm pub-btn" data-id="${a.id}">Publish (PIN + QR)</button>`
-                      : `<button type="button" class="btn btn-outline btn-sm qr-btn" data-id="${a.id}" data-code="${esc(a.access_code)}" data-pin="${esc(a.assessment_pin || "")}" data-title="${esc(a.title)}">View PIN &amp; QR</button>`
+                      : `<button type="button" class="btn btn-outline btn-sm qr-btn" data-id="${a.id}" data-code="${esc(a.access_code)}" data-pin="${esc(a.assessment_pin || "")}" data-title="${esc(a.title)}">PIN &amp; QR</button>`
                   }
-                  <button type="button" class="btn btn-primary btn-sm mon-btn" data-id="${a.id}">Live Monitor &amp; Grade</button>
+                  <button type="button" class="btn btn-primary btn-sm mon-btn" data-id="${a.id}">Monitor</button>
                   ${
                     a.status === "published" && !a.results_released
                       ? `<button type="button" class="btn btn-emerald btn-sm rel-btn" data-id="${a.id}">Release Results</button>`
@@ -299,10 +454,10 @@ export async function renderTeacherView(container, user) {
                   }
                   <button type="button" class="btn btn-danger btn-sm del-ass-btn" data-id="${a.id}" data-title="${esc(a.title)}">Delete</button>
                 </div>
-              </div>
-            </div>`
-            )
-            .join("") || `<p>No assessments created yet.</p>`}
+              </div>`
+              )
+              .join("") || `<p style="color:var(--text-muted);">No matching assessments found.</p>`
+          }
         </div>
       </div>
     `;
@@ -311,24 +466,21 @@ export async function renderTeacherView(container, user) {
       activeTab = "create";
       render();
     };
+    el.querySelectorAll("[data-afilt]").forEach((b) => {
+      b.onclick = () => {
+        assessmentFilter = b.dataset.afilt;
+        renderAssessments(el);
+      };
+    });
+    el.querySelector("#ass-search-inp").oninput = (e) => {
+      assessmentSearch = e.target.value;
+      renderAssessments(el);
+    };
     el.querySelectorAll(".att-btn").forEach((btn) => {
       btn.onclick = () => openAttendanceModal(Number(btn.dataset.id));
     });
     el.querySelectorAll(".pub-btn").forEach((btn) => {
-      btn.onclick = async () => {
-        btn.disabled = true;
-        try {
-          const res = await api(`/api/teacher/assessments/${btn.dataset.id}/publish?auto_share_whatsapp=true`, { method: "POST" });
-          toast(`Published! PIN: ${res.assessment_pin}`, "success");
-          await loadAll();
-          render();
-          showQrModal(res.assessment.id, res.assessment.access_code, res.assessment.assessment_pin, res.assessment.title);
-        } catch (err) {
-          toast(err.message, "danger");
-        } finally {
-          btn.disabled = false;
-        }
-      };
+      btn.onclick = () => publishAssessmentById(Number(btn.dataset.id), btn);
     });
     el.querySelectorAll(".qr-btn").forEach((btn) => {
       btn.onclick = () => showQrModal(Number(btn.dataset.id), btn.dataset.code, btn.dataset.pin, btn.dataset.title);
@@ -384,10 +536,10 @@ export async function renderTeacherView(container, user) {
     const data = await api(`/api/teacher/assessments/${assessmentId}/attendance`);
     const isFinal = data.attendance_finalized;
     openModal({
-      title: `Attendance Management — ${data.assessment.title}`,
+      title: `Attendance — ${data.assessment.title}`,
       bodyHtml: `
         <p style="margin-top:0;font-size:0.84rem;color:var(--text-secondary);">
-          Mark each assigned student <strong>Present</strong> or <strong>Absent</strong>. Absent students are blocked only from this assessment (their general account stays active).
+          Mark each student <strong>Present</strong> or <strong>Absent</strong>.
         </p>
         <form id="attendance-form">
           <div class="table-wrap" style="margin-bottom:0.85rem;">
@@ -414,12 +566,12 @@ export async function renderTeacherView(container, user) {
           ${
             isFinal
               ? `<div class="field" style="margin-bottom:0.85rem;">
-                  <label>Authorized Correction Reason * (Attendance already finalized)</label>
+                  <label>Authorized Correction Reason *</label>
                   <input id="att-correction-reason" required placeholder="e.g. Late arrival verified by invigilator" />
                 </div>`
               : ""
           }
-          <button type="submit" class="btn btn-emerald">${isFinal ? "Save Authorized Correction" : "Review &amp; Finalize Attendance"}</button>
+          <button type="submit" class="btn btn-emerald">${isFinal ? "Save Authorized Correction" : "Finalize Attendance"}</button>
         </form>
       `,
       onMount: ({ close }) => {
@@ -450,19 +602,19 @@ export async function renderTeacherView(container, user) {
   function showQrModal(assessmentId, accessCode, pin, title) {
     const joinUrl = `${window.location.origin}/?join=${accessCode}`;
     openModal({
-      title: `Assessment PIN & QR Code — ${title}`,
+      title: `Share Assessment PIN & QR — ${title}`,
       bodyHtml: `
         <div style="display:flex;gap:1.25rem;align-items:center;flex-wrap:wrap;">
           <div class="qr-frame">
             <img src="/api/assessments/${assessmentId}/qr.png" alt="Exam Access QR Code" />
-            <span class="mono" style="font-size:0.85rem;font-weight:700;">PIN: ${esc(pin || "—")}</span>
+            <span class="mono" style="font-size:0.9rem;font-weight:700;">PIN: ${esc(pin || "—")}</span>
           </div>
           <div style="flex:1;min-width:220px;">
-            <div style="font-size:1.15rem;margin-bottom:0.5rem;">Unique Assessment PIN: <strong class="mono badge badge-blue" style="font-size:1rem;">${esc(pin || "—")}</strong></div>
-            <div class="field"><label>QR Join URL (Code: ${esc(accessCode)})</label><input readonly value="${esc(joinUrl)}" class="mono" /></div>
+            <p style="margin-top:0;font-size:0.85rem;color:var(--text-secondary);">Students can scan this QR code or enter the 6-digit PIN from any phone or computer.</p>
+            <div class="field"><label>Direct Join Link</label><input id="qr-join-link" readonly value="${esc(joinUrl)}" /></div>
             <div style="display:flex;gap:0.5rem;margin-top:0.75rem;flex-wrap:wrap;">
-              <button type="button" class="btn btn-outline btn-sm" id="copy-join-url-btn">Copy Link</button>
-              <button type="button" class="btn btn-emerald btn-sm" id="resend-wa-qr-btn">Resend to WhatsApp Group</button>
+              <button type="button" class="btn btn-primary btn-sm" id="copy-join-url-btn">Copy Join Link</button>
+              <button type="button" class="btn btn-emerald btn-sm" id="resend-wa-qr-btn">Send to WhatsApp</button>
             </div>
           </div>
         </div>
@@ -470,14 +622,14 @@ export async function renderTeacherView(container, user) {
       onMount: () => {
         document.getElementById("copy-join-url-btn").onclick = async () => {
           await navigator.clipboard?.writeText(joinUrl).catch(() => {});
-          toast("Link copied", "success");
+          toast("Join link copied", "success");
         };
         document.getElementById("resend-wa-qr-btn").onclick = async () => {
           await api(`/api/whatsapp/dispatches/${assessmentId}/resend`, {
             method: "POST",
             body: JSON.stringify({ event_type: "exam_published_qr" }),
           });
-          toast("Dispatched to class WhatsApp group", "success");
+          toast("Dispatched to WhatsApp group", "success");
           await loadAll();
         };
       },
@@ -487,12 +639,12 @@ export async function renderTeacherView(container, user) {
   function renderCreateWizard(el) {
     const w = state.wizard;
     const steps = [
-      "1. Class & Subject",
-      "2. Schedule & Info",
-      "3. Teaching Material",
-      "4. AI Questions",
-      "5. Review & Edit",
-      "6. Rules & Draft",
+      "1. Class & Access",
+      "2. Schedule",
+      "3. Notes & Files",
+      "4. AI Studio",
+      "5. Question Bank",
+      "6. Rules",
       "7. Preview & Publish",
     ];
     const totalMarks = state.builderQuestions.reduce((acc, q) => acc + (Number(q.marks) || 0), 0);
@@ -501,10 +653,10 @@ export async function renderTeacherView(container, user) {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">7-Step Smart Assessment Creation &amp; AI Question Generator</h2>
-            <p class="card-sub">Upload PPTX/PDF/DOCX/Notes, generate material-grounded questions with AI, review &amp; edit every item before publishing</p>
+            <h2 class="card-title">Assessment Builder &amp; AI Question Studio</h2>
+            <p class="card-sub">Follow the steps below or jump directly to any step</p>
           </div>
-          <span class="badge badge-blue">Total Marks: ${totalMarks} · Questions: ${state.builderQuestions.length}</span>
+          <span class="badge badge-blue">Marks: ${totalMarks} · Questions: ${state.builderQuestions.length}</span>
         </div>
 
         <div class="pipeline-track" style="margin-bottom:1.15rem;">
@@ -521,14 +673,14 @@ export async function renderTeacherView(container, user) {
 
         <div id="wizard-step-body"></div>
 
-        <div style="display:flex;justify-content:space-between;margin-top:1.2rem;padding-top:0.9rem;border-top:1px solid var(--border);">
-          <button type="button" class="btn btn-outline" id="wiz-prev" ${state.wizardStep === 1 ? "disabled" : ""}>← Previous Step</button>
-          <div style="display:flex;gap:0.5rem;">
+        <div style="display:flex;justify-content:space-between;margin-top:1.2rem;padding-top:0.9rem;border-top:1px solid var(--border);gap:0.6rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" id="wiz-prev" ${state.wizardStep === 1 ? "disabled" : ""}>← Previous</button>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
             ${
               state.wizardStep < 7
                 ? `<button type="button" class="btn btn-primary" id="wiz-next">Next Step →</button>`
-                : `<button type="button" class="btn btn-outline" id="wiz-save-draft">Save as Draft</button>
-                   <button type="button" class="btn btn-emerald" id="wiz-publish">Approve &amp; Publish (Generate PIN + QR)</button>`
+                : `<button type="button" class="btn btn-outline" id="wiz-save-draft">Save Draft</button>
+                   <button type="button" class="btn btn-emerald" id="wiz-publish">Approve &amp; Publish (PIN + QR)</button>`
             }
           </div>
         </div>
@@ -540,7 +692,7 @@ export async function renderTeacherView(container, user) {
       if (state.assignments.length) {
         body.innerHTML = `
           <div class="field">
-            <label>Select Assigned Class, Section &amp; Subject</label>
+            <label>Select Class, Section &amp; Subject</label>
             <select id="w-asg">
               ${state.assignments.map((a, i) => `<option value="${i}" ${w.assignmentIdx === i ? "selected" : ""}>${esc(a.subject_code)} - ${esc(a.subject_name)} · ${esc(a.class_name)} (Section ${esc(a.section_name)})</option>`).join("")}
             </select>
@@ -548,8 +700,8 @@ export async function renderTeacherView(container, user) {
           <label class="toggle-item" style="margin-top:0.85rem;">
             <input type="checkbox" id="w-open-access" ${w.is_open_access ? "checked" : ""} />
             <div>
-              <strong>Open Access (Allow any student with PIN or QR code to join)</strong>
-              <div style="font-size:0.78rem;color:var(--text-muted);">Recommended if students from other sections or newly registered devices will join via QR/PIN.</div>
+              <strong>Open Access (Any student with PIN or QR code can join)</strong>
+              <div style="font-size:0.78rem;color:var(--text-muted);">Recommended so any student in class can join immediately via PIN or QR.</div>
             </div>
           </label>
         `;
@@ -558,7 +710,7 @@ export async function renderTeacherView(container, user) {
       } else {
         body.innerHTML = `
           <div style="padding:0.75rem 0.9rem;border-radius:var(--radius-sm);background:var(--sky-soft);border:1px solid #bae6fd;margin-bottom:0.9rem;font-size:0.85rem;">
-            <strong>Open Access Mode Active:</strong> You don't have Admin-assigned sections yet, so you can publish directly to any class/subject below and share the generated PIN or QR code with any student.
+            <strong>Open Access Mode Active:</strong> Publish to any class/subject below and share the generated PIN or QR code with any student.
           </div>
           <div class="form-grid">
             <div class="field">
@@ -578,7 +730,7 @@ export async function renderTeacherView(container, user) {
             <input type="checkbox" id="w-open-access" ${w.is_open_access ? "checked" : ""} />
             <div>
               <strong>Open Access (Allow any student with PIN or QR code to join)</strong>
-              <div style="font-size:0.78rem;color:var(--text-muted);">Any signed-in student who enters the generated PIN or scans the QR code can join and take this assessment.</div>
+              <div style="font-size:0.78rem;color:var(--text-muted);">Any signed-in student with the PIN or QR code can join and take this assessment.</div>
             </div>
           </label>
         `;
@@ -589,12 +741,12 @@ export async function renderTeacherView(container, user) {
     } else if (state.wizardStep === 2) {
       body.innerHTML = `
         <div class="form-grid">
-          <div class="field" style="grid-column:1/-1;"><label>Assessment Title *</label><input id="w-title" value="${esc(w.title)}" placeholder="e.g. CS201 Unit 3 Assessment" /></div>
-          <div class="field"><label>Assessment Date</label><input id="w-date" type="date" value="${esc(w.assessment_date)}" /></div>
+          <div class="field" style="grid-column:1/-1;"><label>Assessment Title *</label><input id="w-title" value="${esc(w.title)}" placeholder="e.g. Today's Class Recap Quiz" /></div>
+          <div class="field"><label>Date</label><input id="w-date" type="date" value="${esc(w.assessment_date)}" /></div>
           <div class="field"><label>Start Time</label><input id="w-time" type="time" value="${esc(w.start_time)}" /></div>
-          <div class="field"><label>Overall Duration (min)</label><input id="w-dur" type="number" min="1" value="${w.duration_minutes}" /></div>
+          <div class="field"><label>Duration (minutes)</label><input id="w-dur" type="number" min="1" value="${w.duration_minutes}" /></div>
           <div class="field"><label>Pass Percentage (%)</label><input id="w-pass" type="number" min="0" max="100" value="${w.pass_marks}" /></div>
-          <div class="field" style="grid-column:1/-1;"><label>Instructions</label><textarea id="w-desc" rows="3" placeholder="Answer all questions within the allotted time.">${esc(w.description)}</textarea></div>
+          <div class="field" style="grid-column:1/-1;"><label>Student Instructions</label><textarea id="w-desc" rows="3" placeholder="Answer all questions within the allotted time.">${esc(w.description)}</textarea></div>
         </div>
       `;
       const sync2 = () => {
@@ -605,28 +757,28 @@ export async function renderTeacherView(container, user) {
         w.pass_marks = Number(body.querySelector("#w-pass").value) || 40;
         w.description = body.querySelector("#w-desc").value;
       };
-      body.querySelectorAll("input,textarea").forEach((inp) => inp.oninput = sync2);
+      body.querySelectorAll("input,textarea").forEach((inp) => (inp.oninput = sync2));
     } else if (state.wizardStep === 3) {
       body.innerHTML = `
-        <div class="grid-2">
+        <div class="split-2">
           <form id="mat-upload-form" class="card" style="padding:0.9rem;background:var(--bg-subtle);">
-            <h4 style="margin:0 0 0.6rem;">Upload Lesson Material (PPTX / PDF / DOCX / TXT)</h4>
-            <div class="field"><label>Material Title</label><input name="title" placeholder="Lecture 5 Slides" /></div>
-            <div class="field" style="margin-top:0.5rem;"><label>Choose File</label><input type="file" name="file" accept=".pptx,.ppt,.pdf,.docx,.doc,.txt,.md" required /></div>
-            <button type="submit" class="btn btn-primary btn-sm" style="margin-top:0.7rem;">Upload &amp; Extract Text</button>
+            <h4 style="margin:0 0 0.6rem;">Upload Slides / PDF / Notes</h4>
+            <div class="field"><label>Title</label><input name="title" placeholder="Lecture 5 Slides" /></div>
+            <div class="field" style="margin-top:0.5rem;"><label>Choose File (PPTX, PDF, DOCX, TXT)</label><input type="file" name="file" accept=".pptx,.ppt,.pdf,.docx,.doc,.txt,.md" required /></div>
+            <button type="submit" class="btn btn-primary btn-sm" style="margin-top:0.7rem;">Upload &amp; Extract</button>
           </form>
 
           <form id="mat-notes-form" class="card" style="padding:0.9rem;background:var(--bg-subtle);">
-            <h4 style="margin:0 0 0.6rem;">Or Paste Teaching Notes</h4>
+            <h4 style="margin:0 0 0.6rem;">Or Paste Today's Class Notes</h4>
             <div class="field"><label>Title</label><input name="title" required placeholder="Topic Notes" /></div>
-            <div class="field" style="margin-top:0.5rem;"><label>Lecture Text</label><textarea name="content" rows="4" required placeholder="Paste key definitions, theorems, or notes..."></textarea></div>
-            <button type="submit" class="btn btn-emerald btn-sm" style="margin-top:0.7rem;">Save Text Material</button>
+            <div class="field" style="margin-top:0.5rem;"><label>Summary / Key Points</label><textarea name="content" rows="4" required placeholder="Paste key definitions, concepts, or formulas..."></textarea></div>
+            <button type="submit" class="btn btn-emerald btn-sm" style="margin-top:0.7rem;">Save Notes</button>
           </form>
         </div>
 
         <div class="table-wrap" style="margin-top:0.9rem;">
           <table>
-            <thead><tr><th>Use for AI</th><th>Title</th><th>File</th><th>Words</th><th>Preview</th></tr></thead>
+            <thead><tr><th>Select</th><th>Title</th><th>File</th><th>Words</th><th>Preview</th></tr></thead>
             <tbody>
               ${state.materials
                 .map(
@@ -645,10 +797,9 @@ export async function renderTeacherView(container, user) {
       `;
       body.querySelector("#mat-upload-form").onsubmit = async (e) => {
         e.preventDefault();
-        const fileInput = e.target.querySelector('input[type="file"]');
-        const fileObj = fileInput?.files?.[0];
+        const fileObj = e.target.querySelector('input[type="file"]')?.files?.[0];
         if (fileObj && fileObj.size > 4.2 * 1024 * 1024) {
-          return toast("File exceeds 4.2 MB limit. Please upload a smaller PDF/PPTX/DOCX or paste lecture notes.", "warn", 6000);
+          return toast("File exceeds 4.2 MB limit. Please upload a smaller file or paste notes.", "warn", 6000);
         }
         const fd = new FormData(e.target);
         const asg = state.assignments[w.assignmentIdx];
@@ -673,7 +824,7 @@ export async function renderTeacherView(container, user) {
             body: JSON.stringify({ subject_id: asg?.subject_id || null, title: fd.get("title"), content: fd.get("content") }),
           });
           w.selectedMaterialIds.push(res.material.id);
-          toast("Lecture notes saved", "success");
+          toast("Notes saved", "success");
           await loadAll();
           renderCreateWizard(el);
         } catch (err) {
@@ -688,12 +839,9 @@ export async function renderTeacherView(container, user) {
         };
       });
     } else if (state.wizardStep === 4) {
-      const savedAiKey = localStorage.getItem("classrecap_ai_key") || "";
-      const savedAiProv = localStorage.getItem("classrecap_ai_provider") || "auto";
+      const savedAiKey = localStorage.getItem("classrecap_ai_key") || localStorage.getItem("cr_ai_custom_key") || "";
+      const savedAiProv = localStorage.getItem("classrecap_ai_provider") || localStorage.getItem("cr_ai_provider") || "auto";
       body.innerHTML = `
-        <div class="badge badge-amber" style="display:block;padding:0.65rem;border-radius:8px;margin-bottom:0.9rem;">
-          Teacher Approval Policy: AI generates draft questions from your selected materials. Review and edit in Step 5 before publishing.
-        </div>
         <div class="form-grid">
           <div class="field"><label>Number of Questions</label><input id="ai-cnt" type="number" min="1" max="30" value="${w.aiCount}" /></div>
           <div class="field"><label>Difficulty</label>
@@ -701,12 +849,12 @@ export async function renderTeacherView(container, user) {
               <option value="easy" ${w.aiDifficulty === "easy" ? "selected" : ""}>Easy</option>
               <option value="medium" ${w.aiDifficulty === "medium" ? "selected" : ""}>Medium</option>
               <option value="hard" ${w.aiDifficulty === "hard" ? "selected" : ""}>Hard</option>
-              <option value="mixed" ${w.aiDifficulty === "mixed" ? "selected" : ""}>Mixed (Easy/Med/Hard)</option>
+              <option value="mixed" ${w.aiDifficulty === "mixed" ? "selected" : ""}>Mixed</option>
             </select>
           </div>
           <div class="field"><label>Marks per Question</label><input id="ai-marks" type="number" min="0.5" step="0.5" value="${w.aiMarks}" /></div>
-          <div class="field"><label>Individual Question Timer (sec)</label><input id="ai-sec" type="number" min="0" value="${w.aiPerQSec}" /></div>
-          <div class="field"><label>Topic Focus (Optional)</label><input id="ai-topic" value="${esc(w.aiTopic)}" placeholder="e.g. AVL trees, Dijkstra" /></div>
+          <div class="field"><label>Question Timer (sec)</label><input id="ai-sec" type="number" min="0" value="${w.aiPerQSec}" /></div>
+          <div class="field"><label>Topic Focus (Optional)</label><input id="ai-topic" value="${esc(w.aiTopic)}" placeholder="e.g. Binary Trees, SQL Joins" /></div>
           <div class="field">
             <label>Question Types</label>
             <div style="display:flex;gap:0.5rem;">
@@ -716,17 +864,17 @@ export async function renderTeacherView(container, user) {
           </div>
           <div class="field"><label>AI Engine</label>
             <select id="ai-provider">
-              <option value="auto" ${savedAiProv === "auto" ? "selected" : ""}>Auto (Gemini / OpenAI if key set)</option>
+              <option value="auto" ${savedAiProv === "auto" ? "selected" : ""}>Auto (Gemini / OpenAI)</option>
               <option value="gemini" ${savedAiProv === "gemini" ? "selected" : ""}>Google Gemini API</option>
               <option value="openai" ${savedAiProv === "openai" ? "selected" : ""}>OpenAI API</option>
             </select>
           </div>
-          <div class="field"><label>Gemini or OpenAI API Key (Optional)</label><input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="AIza... or sk-..." /></div>
-          <div class="field" style="grid-column:1/-1;"><label>Quick Class Recap Notes (Optional if no file uploaded)</label><textarea id="ai-notes" rows="3" placeholder="Paste today's class summary or key points here...">${esc(w.rawNotes)}</textarea></div>
+          <div class="field"><label>Gemini / OpenAI API Key (Optional)</label><input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="AIza... or sk-..." /></div>
+          <div class="field" style="grid-column:1/-1;"><label>Quick Class Recap Notes (Optional if file uploaded)</label><textarea id="ai-notes" rows="3" placeholder="Paste today's class summary or key points...">${esc(w.rawNotes)}</textarea></div>
         </div>
         <div style="display:flex;gap:0.6rem;margin-top:1rem;flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary" id="run-ai-gen-btn">Generate Draft Questions</button>
-          <button type="button" class="btn btn-outline" id="replace-ai-gen-btn">Regenerate &amp; Replace Existing</button>
+          <button type="button" class="btn btn-primary" id="run-ai-gen-btn">✨ Generate &amp; Append Questions</button>
+          <button type="button" class="btn btn-outline" id="replace-ai-gen-btn">🔄 Replace Existing Questions</button>
         </div>
       `;
       const runGen = async (replace) => {
@@ -765,7 +913,7 @@ export async function renderTeacherView(container, user) {
           });
           if (replace) state.builderQuestions = res.questions;
           else state.builderQuestions = [...state.builderQuestions, ...res.questions];
-          toast(`Generated ${res.questions.length} grounded draft questions (${res.engine}). Please review in Step 5.`, "success");
+          toast(`Generated ${res.questions.length} questions (${res.engine}). Review in Step 5.`, "success");
           state.wizardStep = 5;
           renderCreateWizard(el);
         } catch (err) {
@@ -775,30 +923,33 @@ export async function renderTeacherView(container, user) {
       body.querySelector("#run-ai-gen-btn").onclick = () => runGen(false);
       body.querySelector("#replace-ai-gen-btn").onclick = () => runGen(true);
     } else if (state.wizardStep === 5) {
+      const diffBadge = (d) =>
+        d === "easy" ? "badge-emerald" : d === "hard" ? "badge-danger" : "badge-amber";
       body.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem;flex-wrap:wrap;gap:0.5rem;">
-          <strong>Review, Edit, or Add Questions (${state.builderQuestions.length})</strong>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem;flex-wrap:wrap;gap:0.5rem;">
+          <strong>Question Bank (${state.builderQuestions.length} Problems · ${totalMarks} Marks)</strong>
           <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline btn-sm add-q-btn" data-type="mcq">+ MCQ</button>
             <button type="button" class="btn btn-outline btn-sm add-q-btn" data-type="true_false">+ True/False</button>
             <button type="button" class="btn btn-outline btn-sm add-q-btn" data-type="short_answer">+ Short Answer</button>
           </div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:0.75rem;">
+        <div style="display:flex;flex-direction:column;gap:0.85rem;">
           ${state.builderQuestions
             .map(
               (q, i) => `
-            <div class="card" style="padding:0.9rem;background:var(--bg-subtle);" data-qidx="${i}">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
-                <div>
-                  <strong>Q${i + 1}</strong>
-                  <span class="badge badge-blue">${esc(q.question_type)}</span>
-                  <span class="badge">${esc(q.difficulty || "medium")}</span>
+            <div class="ct-problem-card" data-qidx="${i}">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem;flex-wrap:wrap;gap:0.4rem;">
+                <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+                  <strong style="font-size:0.95rem;">Problem #${i + 1}</strong>
+                  <span class="badge badge-blue">${esc(q.question_type.toUpperCase())}</span>
+                  <span class="badge ${diffBadge(q.difficulty || "medium")}">${esc((q.difficulty || "medium").toUpperCase())}</span>
+                  <span class="badge">${q.marks} Marks</span>
                 </div>
-                <button type="button" class="btn btn-outline btn-sm remove-q-btn" data-idx="${i}">Delete</button>
+                <button type="button" class="btn btn-danger btn-sm remove-q-btn" data-idx="${i}">Remove</button>
               </div>
               <div class="form-grid">
-                <div class="field" style="grid-column:1/-1;"><label>Question Text</label><textarea class="q-prompt" rows="2">${esc(q.prompt)}</textarea></div>
+                <div class="field" style="grid-column:1/-1;"><label>Question Prompt</label><textarea class="q-prompt" rows="2">${esc(q.prompt)}</textarea></div>
                 ${
                   q.question_type === "mcq" || q.question_type === "multi_select"
                     ? `<div class="field"><label>Options (comma-separated)</label><input class="q-options" value="${esc((q.options || []).join(", "))}" /></div>`
@@ -840,7 +991,7 @@ export async function renderTeacherView(container, user) {
           q.correct_answer = card.querySelector(".q-correct").value;
         });
       };
-      body.querySelectorAll("input,textarea,select").forEach((inp) => inp.oninput = sync5);
+      body.querySelectorAll("input,textarea,select").forEach((inp) => (inp.oninput = sync5));
       body.querySelectorAll(".add-q-btn").forEach((b) => {
         b.onclick = () => {
           sync5();
@@ -886,7 +1037,7 @@ export async function renderTeacherView(container, user) {
             </select>
           </div>
         </div>
-        <div class="grid-3" style="margin-top:0.85rem;">
+        <div class="form-grid" style="margin-top:0.85rem;">
           <label class="checkbox-row"><input type="checkbox" id="w-back" ${w.allow_backward_nav ? "checked" : ""} /> Allow Backward Navigation</label>
           <label class="checkbox-row"><input type="checkbox" id="w-sq" ${w.shuffle_questions ? "checked" : ""} /> Random Question Order</label>
           <label class="checkbox-row"><input type="checkbox" id="w-so" ${w.shuffle_options ? "checked" : ""} /> Random Option Order</label>
@@ -907,19 +1058,19 @@ export async function renderTeacherView(container, user) {
         w.require_fullscreen = body.querySelector("#w-fs").checked;
         w.require_seb_or_kiosk = body.querySelector("#w-seb").checked;
       };
-      body.querySelectorAll("input,select").forEach((inp) => inp.onchange = sync6);
+      body.querySelectorAll("input,select").forEach((inp) => (inp.onchange = sync6));
     } else {
       const asg = state.assignments[w.assignmentIdx];
       body.innerHTML = `
         <div style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:10px;padding:1rem;">
-          <h3 style="margin-top:0;">Complete Question Paper Preview</h3>
-          <div><strong>Title:</strong> ${esc(w.title || "(Untitled Assessment)")} · <strong>Subject:</strong> ${esc(asg?.subject_code || "")} · <strong>Section:</strong> ${esc(asg?.class_name || "")} (${esc(asg?.section_name || "")})</div>
+          <h3 style="margin-top:0;">Final Preview</h3>
+          <div><strong>Title:</strong> ${esc(w.title || "(Untitled Assessment)")} · <strong>Access:</strong> ${w.is_open_access || !state.assignments.length ? "Open Access (Any student with PIN/QR)" : `${esc(asg?.class_name || "")} (${esc(asg?.section_name || "")})`}</div>
           <div style="margin-top:0.35rem;"><strong>Duration:</strong> ${w.duration_minutes} min · <strong>Questions:</strong> ${state.builderQuestions.length} · <strong>Total Marks:</strong> ${totalMarks}</div>
           <div style="margin-top:0.85rem;display:flex;flex-direction:column;gap:0.5rem;">
             ${state.builderQuestions
               .map(
                 (q, i) => `
-              <div style="padding:0.65rem;background:#fff;border:1px solid var(--border);border-radius:8px;">
+              <div style="padding:0.7rem;background:#fff;border:1px solid var(--border);border-radius:8px;">
                 <strong>Q${i + 1} (${esc(q.question_type)} · ${esc(q.difficulty)} · ${q.marks}m):</strong> ${esc(q.prompt)}
                 <div style="font-size:0.78rem;color:var(--emerald);margin-top:0.2rem;">Key: ${esc(q.correct_answer)}</div>
               </div>`
@@ -1039,11 +1190,11 @@ export async function renderTeacherView(container, user) {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Live Assessment Monitoring, Network Status &amp; Reports</h2>
-            <p class="card-sub">Real-time attendance, active sessions, network disconnections, fair violation review, grading &amp; Excel/PDF exports</p>
+            <h2 class="card-title">Live Monitor &amp; Reports</h2>
+            <p class="card-sub">Track active attempts, network status, violations, grading &amp; Excel/PDF exports</p>
           </div>
           <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
-            <select id="monitor-assess-select" style="padding:0.45rem;border-radius:6px;border:1px solid var(--border-strong);">
+            <select id="monitor-assess-select" style="padding:0.45rem;border-radius:8px;border:1px solid var(--border-strong);">
               ${state.assessments.map((a) => `<option value="${a.id}" ${a.id === state.selectedAssessmentId ? "selected" : ""}>${esc(a.title)}</option>`).join("")}
             </select>
             ${
@@ -1051,7 +1202,7 @@ export async function renderTeacherView(container, user) {
                 ? `<button type="button" class="btn btn-outline btn-sm" id="mon-refresh-btn">Refresh</button>
                    <button type="button" class="btn btn-outline btn-sm" id="mon-xlsx">Excel (.xlsx)</button>
                    <button type="button" class="btn btn-primary btn-sm" id="mon-pdf">PDF Report</button>
-                   ${!m.assessment.results_released ? `<button type="button" class="btn btn-emerald btn-sm" id="mon-release-btn">Release Results</button>` : `<span class="badge badge-green">Released</span>`}`
+                   ${!m.assessment.results_released ? `<button type="button" class="btn btn-emerald btn-sm" id="mon-release-btn">Release Results</button>` : `<span class="badge badge-emerald">Released</span>`}`
                 : ""
             }
           </div>
@@ -1059,32 +1210,28 @@ export async function renderTeacherView(container, user) {
 
         ${
           m
-            ? `<div class="grid-4" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-bottom:1rem;">
-                <div class="kpi-card"><div class="kpi-label">Assigned</div><div class="kpi-value">${lc.total_assigned}</div></div>
-                <div class="kpi-card"><div class="kpi-label">Present / Absent</div><div class="kpi-value">${lc.present_students} / ${lc.absent_students}</div></div>
-                <div class="kpi-card"><div class="kpi-label">Joined</div><div class="kpi-value">${lc.joined_students}</div></div>
-                <div class="kpi-card"><div class="kpi-label">Attending</div><div class="kpi-value">${lc.currently_attending}</div></div>
+            ? `<div class="kpi-grid" style="margin-bottom:1rem;">
+                <div class="kpi-card"><div class="kpi-label">Joined / Attending</div><div class="kpi-value">${lc.joined_students} / ${lc.currently_attending}</div></div>
                 <div class="kpi-card"><div class="kpi-label">Submitted</div><div class="kpi-value">${lc.submitted_students}</div></div>
-                <div class="kpi-card"><div class="kpi-label">Not Joined</div><div class="kpi-value">${lc.not_joined_students}</div></div>
                 <div class="kpi-card"><div class="kpi-label">Disconnected</div><div class="kpi-value">${lc.disconnected_students}</div></div>
-                <div class="kpi-card"><div class="kpi-label">Avg / High / Low</div><div class="kpi-value" style="font-size:1.15rem;">${rs.avg_percentage}%</div><div class="kpi-hint">${rs.highest_percentage}% / ${rs.lowest_percentage}%</div></div>
+                <div class="kpi-card"><div class="kpi-label">Avg / High / Low</div><div class="kpi-value">${rs.avg_percentage}%</div><div class="kpi-sub">${rs.highest_percentage}% / ${rs.lowest_percentage}%</div></div>
               </div>
 
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>Roll / Student</th><th>Attendance</th><th>Session Status</th><th>Network</th><th>Progress</th><th>Score</th><th>Violations</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Roll / Student</th><th>Attendance</th><th>Session</th><th>Network</th><th>Progress</th><th>Score</th><th>Violations</th><th>Action</th></tr></thead>
                   <tbody>
                     ${m.student_progress
                       .map(
                         (sp) => `<tr>
                         <td><strong>${esc(sp.roll_number)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">${esc(sp.student_name)}</div></td>
-                        <td><span class="badge ${sp.attendance_status === "present" ? "badge-green" : sp.attendance_status === "absent" ? "badge-red" : "badge-amber"}">${esc(sp.attendance_status)}</span></td>
+                        <td><span class="badge ${sp.attendance_status === "present" ? "badge-emerald" : sp.attendance_status === "absent" ? "badge-danger" : "badge-amber"}">${esc(sp.attendance_status)}</span></td>
                         <td><span class="badge badge-blue">${esc(sp.attempt_status)}</span></td>
-                        <td><span class="badge ${sp.connection_status === "disconnected" ? "badge-amber" : "badge-green"}">${esc(sp.connection_status)}</span></td>
+                        <td><span class="badge ${sp.connection_status === "disconnected" ? "badge-amber" : "badge-emerald"}">${esc(sp.connection_status)}</span></td>
                         <td>${sp.attempt_id ? `Q${sp.current_question}/${sp.total_questions}` : "—"}</td>
                         <td>${sp.percentage != null ? `${sp.percentage}%` : "—"}</td>
                         <td>${sp.violation_count > 0 ? `<span class="badge badge-amber">${sp.violation_count}</span>` : "0"}</td>
-                        <td>${sp.attempt_id ? `<button type="button" class="btn btn-outline btn-sm grade-att-btn" data-att="${sp.attempt_id}">Grade / Review</button>` : "—"}</td>
+                        <td>${sp.attempt_id ? `<button type="button" class="btn btn-outline btn-sm grade-att-btn" data-att="${sp.attempt_id}">Grade</button>` : "—"}</td>
                       </tr>`
                       )
                       .join("")}
@@ -1097,9 +1244,9 @@ export async function renderTeacherView(container, user) {
 
       ${
         m
-          ? `<div class="grid-2">
+          ? `<div class="split-2">
               <div class="card">
-                <div class="card-header"><h3 class="card-title">Browser Violation Events (${m.violations.length})</h3><p class="card-sub">Fair review: confirm or excuse technical/accidental events</p></div>
+                <div class="card-header"><h3 class="card-title">Browser Violations (${m.violations.length})</h3></div>
                 <div class="table-wrap">
                   <table>
                     <thead><tr><th>Student</th><th>Event</th><th>Status</th><th>Review</th></tr></thead>
@@ -1109,7 +1256,7 @@ export async function renderTeacherView(container, user) {
                           (v) => `<tr>
                           <td>${esc(v.roll_number)}<div style="font-size:0.73rem;color:var(--text-muted);">${esc(v.created_at)}</div></td>
                           <td class="mono">${esc(v.event_type)}</td>
-                          <td><span class="badge ${v.review_status === "excused" ? "badge-green" : v.review_status === "confirmed" ? "badge-red" : "badge-amber"}">${esc(v.review_status || "unreviewed")}</span></td>
+                          <td><span class="badge ${v.review_status === "excused" ? "badge-emerald" : v.review_status === "confirmed" ? "badge-danger" : "badge-amber"}">${esc(v.review_status || "unreviewed")}</span></td>
                           <td style="white-space:nowrap;">
                             <button type="button" class="btn btn-outline btn-sm rev-viol-btn" data-vid="${v.id}" data-stat="excused">Excuse</button>
                             <button type="button" class="btn btn-danger btn-sm rev-viol-btn" data-vid="${v.id}" data-stat="confirmed">Confirm</button>
@@ -1123,17 +1270,17 @@ export async function renderTeacherView(container, user) {
               </div>
 
               <div class="card">
-                <div class="card-header"><h3 class="card-title">Network Disconnection Log (${m.network_events.length})</h3><p class="card-sub">Recorded separately from cheating so genuine drops are handled fairly</p></div>
+                <div class="card-header"><h3 class="card-title">Network Disconnections (${m.network_events.length})</h3></div>
                 <div class="table-wrap">
                   <table>
-                    <thead><tr><th>Time</th><th>Student</th><th>Event</th><th>Offline Duration</th></tr></thead>
+                    <thead><tr><th>Time</th><th>Student</th><th>Event</th><th>Duration</th></tr></thead>
                     <tbody>
                       ${m.network_events
                         .map(
                           (ne) => `<tr>
                           <td style="font-size:0.75rem;">${esc(ne.created_at)}</td>
                           <td>${esc(ne.roll_number)} · ${esc(ne.student_name)}</td>
-                          <td><span class="badge ${ne.event_type === "disconnected" ? "badge-amber" : "badge-green"}">${esc(ne.event_type)}</span></td>
+                          <td><span class="badge ${ne.event_type === "disconnected" ? "badge-amber" : "badge-emerald"}">${esc(ne.event_type)}</span></td>
                           <td>${ne.offline_seconds}s</td>
                         </tr>`
                         )
@@ -1202,7 +1349,7 @@ export async function renderTeacherView(container, user) {
               <p style="margin:0.35rem 0;">${esc(item.prompt)}</p>
               <div style="font-size:0.82rem;"><strong>Student Answer:</strong> <span class="mono">${esc(JSON.stringify(item.student_answer))}</span></div>
               <div style="font-size:0.82rem;color:var(--text-muted);"><strong>Key:</strong> ${esc(JSON.stringify(item.correct_answer))}</div>
-              <div class="grid-2" style="margin-top:0.5rem;">
+              <div class="form-grid" style="margin-top:0.5rem;">
                 <div class="field"><label>Marks Awarded</label><input type="number" step="0.5" min="0" max="${item.marks}" class="g-marks" data-qid="${item.question_id}" value="${item.marks_awarded || 0}" /></div>
                 <div class="field"><label>Feedback</label><input type="text" class="g-fb" data-qid="${item.question_id}" value="${esc(item.teacher_feedback || "")}" /></div>
               </div>
@@ -1236,8 +1383,8 @@ export async function renderTeacherView(container, user) {
   function renderWhatsAppLog(el) {
     el.innerHTML = `
       <div class="card">
-        <div class="card-header"><h2 class="card-title">WhatsApp Group Dispatch Log</h2></div>
-        <div class="grid-2">
+        <div class="card-header"><h2 class="card-title">WhatsApp Dispatch Log</h2></div>
+        <div class="split-2">
           ${state.dispatches
             .map(
               (d) => `

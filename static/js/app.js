@@ -46,6 +46,7 @@ async function renderAuthenticatedShell(user) {
         <div class="menu-wrap" id="topbar-menu-wrap">
           <button type="button" class="btn btn-primary btn-sm" id="topbar-menu-btn" aria-haspopup="true" aria-expanded="false">☰ Menu</button>
           <div class="menu-dropdown" id="topbar-menu-dropdown" hidden>
+            <div id="portal-menu-items"></div>
             <button type="button" class="menu-item" id="menu-dash">🏠 Dashboard</button>
             <button type="button" class="menu-item" id="menu-profile">👤 My Profile</button>
             <button type="button" class="menu-item" id="menu-contrast">🌓 Toggle High-Contrast</button>
@@ -70,12 +71,45 @@ async function renderAuthenticatedShell(user) {
   };
 
   const container = document.getElementById("role-view-container");
-  const openDashboard = async () => {
+  const portalMenuHost = document.getElementById("portal-menu-items");
+  const defaultDashBtn = document.getElementById("menu-dash");
+
+  const setPortalMenu = (items = []) => {
+    if (!portalMenuHost) return;
+    if (!items.length) {
+      portalMenuHost.innerHTML = "";
+      if (defaultDashBtn) defaultDashBtn.style.display = "";
+      return;
+    }
+    if (defaultDashBtn) defaultDashBtn.style.display = "none";
+    portalMenuHost.innerHTML =
+      items
+        .map(
+          (it, idx) =>
+            `<button type="button" class="menu-item ${it.active ? "menu-item-active" : ""}" data-pmenu="${idx}">${esc(it.icon ? `${it.icon} ${it.label}` : it.label)}</button>`
+        )
+        .join("") + `<div class="menu-sep"></div>`;
+    portalMenuHost.querySelectorAll("[data-pmenu]").forEach((btn) => {
+      btn.onclick = async () => {
+        closeMenu();
+        const item = items[Number(btn.dataset.pmenu)];
+        if (!item) return;
+        if (currentView === "profile") {
+          await openDashboard(item.id);
+        } else {
+          item.onSelect?.();
+        }
+      };
+    });
+  };
+
+  const openDashboard = async (initialSection = null) => {
     currentView = "dashboard";
+    setPortalMenu([]);
     if (currentUser.role === "admin_teacher") {
       await renderAdminView(container, currentUser);
     } else if (currentUser.role === "teacher") {
-      await renderTeacherView(container, currentUser);
+      await renderTeacherView(container, currentUser, { setPortalMenu, initialSection });
     } else if (currentUser.role === "student") {
       await renderStudentView(container, currentUser, {
         pendingJoinCode,
