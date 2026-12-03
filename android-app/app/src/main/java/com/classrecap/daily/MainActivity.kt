@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.Message
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -25,6 +26,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.classrecap.daily.databinding.ActivityMainBinding
 
@@ -63,14 +65,48 @@ class MainActivity : AppCompatActivity() {
         setupControls()
         setupBackNavigation()
 
-        val deepLinkUrl = intent?.dataString
-        loadAppUrl(deepLinkUrl ?: getConfiguredUrl())
+        val deepLinkUri = intent?.data
+        if (deepLinkUri?.scheme == "classrecap" && deepLinkUri.host == "auth") {
+            handleAuthDeepLink(deepLinkUri)
+        } else {
+            loadAppUrl(intent?.dataString ?: getConfiguredUrl())
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.dataString?.let { url ->
-            loadAppUrl(url)
+        val uri = intent.data ?: return
+        if (uri.scheme == "classrecap" && uri.host == "auth") {
+            handleAuthDeepLink(uri)
+        } else {
+            loadAppUrl(uri.toString())
+        }
+    }
+
+    private fun handleAuthDeepLink(uri: Uri) {
+        val base = getConfiguredUrl().trimEnd('/')
+        val query = uri.encodedQuery ?: ""
+        val callbackUrl = if (query.isNotEmpty()) "$base/?app_callback=1&$query" else "$base/?app_callback=1"
+        loadAppUrl(callbackUrl)
+    }
+
+    inner class AndroidAuthBridge {
+        @JavascriptInterface
+        fun startGoogleSignIn(authUrl: String) {
+            runOnUiThread {
+                try {
+                    val customTabsIntent = CustomTabsIntent.Builder()
+                        .setShowTitle(true)
+                        .build()
+                    customTabsIntent.launchUrl(this@MainActivity, Uri.parse(authUrl))
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "No browser found for Google Sign-In", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
     }
 
@@ -96,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         // Standard Chrome mobile UA ensures Google OAuth works cleanly inside WebView
         settings.userAgentString = settings.userAgentString.replace("; wv", "")
+        wv.addJavascriptInterface(AndroidAuthBridge(), "ClassRecapAndroid")
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)

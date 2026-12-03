@@ -1,0 +1,38 @@
+com.classrecap.daily.app-annotation-experimental-1.4.1-0 /Users/manojmanu/.gradle/caches/8.9/transforms/048ffa7bd3aeb6133dc983e154d67190/transformed/annotation-experimental-1.4.1/res
+com.classrecap.daily.app-profileinstaller-1.4.0-1 /Users/manojmanu/.gradle/caches/8.9/transforms/0daff6cd5c2aa0387e12b76a144b2c55/transformed/profileinstaller-1.4.0/res
+com.classrecap.daily.app-lifecycle-viewmodel-2.6.2-2 /Users/manojmanu/.gradle/caches/8.9/transforms/1594d9be27952429687bec618800adbb/transformed/lifecycle-viewmodel-2.6.2/res
+com.classrecap.daily.app-lifecycle-process-2.6.2-3 /Users/manojmanu/.gradle/caches/8.9/transforms/1713bb8421effffaa6973f4d9a10e33e/transformed/lifecycle-process-2.6.2/res
+com.classrecap.daily.app-fragment-1.5.4-4 /Users/manojmanu/.gradle/caches/8.9/transforms/202df0fc28a528e7fe6cb9ca1ecbfdd2/transformed/fragment-1.5.4/res
+com.classrecap.daily.app-browser-1.8.0-5 /Users/manojmanu/.gradle/caches/8.9/transforms/307d28dbf56a91a849f36971c4230948/transformed/browser-1.8.0/res
+com.classrecap.daily.app-swiperefreshlayout-1.1.0-6 /Users/manojmanu/.gradle/caches/8.9/transforms/35008dfa2738b2335e98594b416b0579/transformed/swiperefreshlayout-1.1.0/res
+com.classrecap.daily.app-emoji2-views-helper-1.3.0-7 /Users/manojmanu/.gradle/caches/8.9/transforms/3572bec2ae6ba1d6a399573353de705a/transformed/emoji2-views-helper-1.3.0/res
+com.classrecap.daily.app-transition-1.5.0-8 /Users/manojmanu/.gradle/caches/8.9/transforms/43740ff45e674c9da8b5c659d717e1df/transformed/transition-1.5.0/res
+com.classrecap.daily.app-lifecycle-viewmodel-savedstate-2.6.2-9 /Users/manojmanu/.gradle/caches/8.9/transforms/4ae39f61e1407ecacd7d54f5db8b7c50/transformed/lifecycle-viewmodel-savedstate-2.6.2/res
+com.classrecap.daily.app-material-1.12.0-10 /Users/manojmanu/.gradle/caches/8.9/transforms/5086d70aa08aea404541667c386fdc29/transformed/material-1.12.0/res
+com.classrecap.daily.app-savedstate-1.2.1-11 /Users/manojmanu/.gradle/caches/8.9/transforms/538367cd89344c8b7cc099cff10aa54e/transformed/savedstate-1.2.1/res
+com.classrecap.daily.app-startup-runtime-1.1.1-12 /Users/manojmanu/.gradle/caches/8.9/transforms/5b3a5fcecedeaa0385ffd0418f275786/transformed/startup-runtime-1.1.1/res
+com.classrecap.daily.app-lifecycle-livedata-2.6.2-13 /Users/manojmanu/.gradle/caches/8.9/transforms/5f1b740c110ead8cace742400d1cb30e/transformed/lifecycle-livedata-2.6.2/res
+com.classrecap.daily.app-lifecycle-livedata-core-2.6.2-14 /Users/manojmanu/.gradle/caches/8.9/transforms/5f4840f6b88dccc7dc7c1068a364baa2/transformed/lifecycle-livedata-core-2.6.2/res
+com.classrecap.daily.app-core-1.15.0-15 /Users/manojmanu/.gradle/caches/8.9/transforms/5f5f16769cd9c7647251d253884215b4/transformed/core-1.15.0/res
+com.classrecap.daily.app-constraintlayout-2.2.0-16 /Users/manojmanu/.gradle/caches/8.9/transforms/6cb859ceb2704e7214421b9a59b41d94/transformed/constraintlayout-2.2.0/res
+com.classrecap.daily.app-core-splashscreen-1.0.1-17 /Users/manojmanu/.gradle/caches/8.9/transforms/6dee69c3aa8d8caff45ffd43805e68d3/transformed/core-splashscreen-1.0.1/res
+com.classrecap.daily.app-appcompat-1.7.0-18 /Users/manojmanu/.gradle/caches/8.9/transforms/70270235ba7e2744bfe3998b2a2aebac/transformed/appcompat-1.7.0/res
+com.classrecap.daily.app-coordinatorlayout-1.1.0-19 /Users/manojmanu/.gradle/caches/8.9/transforms/7afe0d24c4bc0c36123b22420e709a3b/transformed/coordinatorlayout-1.1.0/res
+com.classrecap.daily.app-recyclerview-1.1.0-20 /Users/manojmanu/.gradle/caches/8.9/transforms/8eb44e7d53dc1d620cf7b7f4350241c5/transformed/recyclerview-1.1.0/res
+com.classrecap.daily.app-drawerlayout-1.1.1-21 /Users/manojmanu/.gradle/caches/8.9/transforms/905a29cb79c7704ac2c23009e7344b45/transformed/drawerlayout-1.1.1/res
+com.classrecap.daily.app-appcompat-resources-1.7.0-22 /Users/manojmanu/.gradle/caches/8.9/transforms/9fdf9a69ff183c5dae531fbbc4cc1353/transformed/appcompat-resources-1.7.0/res
+com.classrecap.daily.app-viewpager2-1.0.0-23 /Users/manojmanu/.gradle/caches/8.9/transforms/ae21dd9dea659105a7631f47875b2c7c/transformed/viewpager2-1.0.0/res
+com.classrecap.daily.app-tracing-1.2.0-24 /Users/manojmanu/.gradle/caches/8.9/transforms/b5f4fe4d9f129039bb8e940a1fa3b730/transformed/tracing-1.2.0/res
+com.classrecap.daily.app-cardview-1.0.0-25 /Users/manojmanu/.gradle/caches/8.9/transforms/ba505da1e132733b65927c57297a8b60/transformed/cardview-1.0.0/res
+com.classrecap.daily.app-lifecycle-runtime-2.6.2-26 /Users/manojmanu/.gradle/caches/8.9/transforms/d2b23df6137cd293c2213aa948f7067a/transformed/lifecycle-runtime-2.6.2/res
+com.classrecap.daily.app-emoji2-1.3.0-27 /Users/manojmanu/.gradle/caches/8.9/transforms/d9baebd3201812ee41384a90fca2e771/transformed/emoji2-1.3.0/res
+com.classrecap.daily.app-core-ktx-1.15.0-28 /Users/manojmanu/.gradle/caches/8.9/transforms/da26f7154d12e5085ab25753e0026f1c/transformed/core-ktx-1.15.0/res
+com.classrecap.daily.app-activity-1.8.0-29 /Users/manojmanu/.gradle/caches/8.9/transforms/e85e2b0440fba93b845e39d8da3ef47e/transformed/activity-1.8.0/res
+com.classrecap.daily.app-core-runtime-2.2.0-30 /Users/manojmanu/.gradle/caches/8.9/transforms/f9e930df7babd7fe527233b047c58e16/transformed/core-runtime-2.2.0/res
+com.classrecap.daily.app-pngs-31 /Users/manojmanu/Desktop/untitled folder/classroom assesment/android-app/app/build/generated/res/pngs/release
+com.classrecap.daily.app-resValues-32 /Users/manojmanu/Desktop/untitled folder/classroom assesment/android-app/app/build/generated/res/resValues/release
+com.classrecap.daily.app-packageReleaseResources-33 /Users/manojmanu/Desktop/untitled folder/classroom assesment/android-app/app/build/intermediates/incremental/release/packageReleaseResources/merged.dir
+com.classrecap.daily.app-packageReleaseResources-34 /Users/manojmanu/Desktop/untitled folder/classroom assesment/android-app/app/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
+com.classrecap.daily.app-release-35 /Users/manojmanu/Desktop/untitled folder/classroom assesment/android-app/app/build/intermediates/merged_res/release/mergeReleaseResources
+com.classrecap.daily.app-main-36 /Users/manojmanu/Desktop/untitled folder/classroom assesment/android-app/app/src/main/res
+com.classrecap.daily.app-release-37 /Users/manojmanu/Desktop/untitled folder/classroom assesment/android-app/app/src/release/res

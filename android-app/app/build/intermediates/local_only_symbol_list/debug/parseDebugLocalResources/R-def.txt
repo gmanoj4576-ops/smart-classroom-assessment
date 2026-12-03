@@ -1,0 +1,32 @@
+R_DEF: Internal format may change without notice
+local
+color brand_emerald
+color brand_navy
+color brand_royal
+color brand_sky
+color surface_light
+color text_primary
+color text_secondary
+color white
+drawable ic_launcher_background
+drawable ic_launcher_foreground
+id launchOverlay
+id offlineDetail
+id offlineOverlay
+id progressBar
+id retryBtn
+id rootContainer
+id serverUrlBtn
+id swipeRefresh
+id webView
+layout activity_main
+mipmap ic_launcher
+mipmap ic_launcher_round
+string app_name
+string app_tagline
+string offline_subtitle
+string offline_title
+string retry
+string server_settings
+style Theme.ClassRecapDaily
+style Theme.ClassRecapDaily.Splash

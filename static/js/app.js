@@ -1,4 +1,5 @@
 import { api, esc, getToken, setToken, toast } from "./api.js";
+import { runFirebaseRedirectFlow } from "./firebase_auth.js";
 import { playStartupIntro } from "./intro.js";
 import { renderAdminView } from "./views/admin.js";
 import { renderLoginView } from "./views/login.js";
@@ -203,7 +204,84 @@ async function showLoginScreen() {
   });
 }
 
+async function handleAndroidGoogleAuthFlow() {
+  appRoot.innerHTML = `
+    <div style="min-height:100vh;display:grid;place-items:center;padding:1.5rem;background:linear-gradient(135deg,#0f172a 0%,#1e293b 60%,#0f172a 100%);">
+      <div class="card" style="width:100%;max-width:400px;text-align:center;padding:2rem;">
+        <div class="spinner"></div>
+        <h2 style="margin:0.5rem 0 0.25rem;font-size:1.15rem;">Connecting to Google…</h2>
+        <p style="margin:0;font-size:0.84rem;color:var(--text-muted);">Please complete Google Sign-In to return to ClassRecap Daily.</p>
+      </div>
+    </div>
+  `;
+  try {
+    const pub = await api("/api/auth/public-hierarchy");
+    const g = await runFirebaseRedirectFlow(pub.firebase_config || null);
+    if (!g) return; // Redirecting to Google now
+    const res = await api("/api/auth/google-login", {
+      method: "POST",
+      body: JSON.stringify({
+        id_token: g.id_token,
+        firebase_api_key: g.firebase_api_key,
+        email: g.email,
+        full_name: g.full_name,
+        google_uid: g.google_uid,
+      }),
+    });
+    if (res.needs_signup) {
+      const qs = new URLSearchParams({
+        needs_signup: "1",
+        email: res.email || g.email || "",
+        full_name: res.full_name || g.full_name || "",
+        google_uid: res.google_uid || g.google_uid || "",
+        id_token: g.id_token || "",
+        firebase_api_key: g.firebase_api_key || "",
+      });
+      window.location.href = `classrecap://auth?${qs.toString()}`;
+      return;
+    }
+    window.location.href = `classrecap://auth?access_token=${encodeURIComponent(res.access_token)}`;
+  } catch (err) {
+    appRoot.innerHTML = `
+      <div style="min-height:100vh;display:grid;place-items:center;padding:1.5rem;background:#0f172a;">
+        <div class="card" style="width:100%;max-width:400px;text-align:center;padding:2rem;">
+          <h2 style="margin-top:0;">Google Sign-In Issue</h2>
+          <p style="font-size:0.86rem;color:var(--danger);">${esc(err.message || "Authentication failed")}</p>
+          <a href="classrecap://auth" class="btn btn-primary" style="display:inline-flex;margin-top:0.5rem;">Return to App</a>
+        </div>
+      </div>
+    `;
+  }
+}
+
 async function bootstrap() {
+  if (params.get("app_google_auth") === "1") {
+    await handleAndroidGoogleAuthFlow();
+    return;
+  }
+
+  if (params.get("app_callback") === "1") {
+    introPlayedThisLoad = true;
+    const appTok = params.get("access_token");
+    const needsSignup = params.get("needs_signup") === "1";
+    const prefill = needsSignup
+      ? {
+          email: params.get("email") || "",
+          full_name: params.get("full_name") || "",
+          google_uid: params.get("google_uid") || "",
+          id_token: params.get("id_token") || "",
+          firebase_api_key: params.get("firebase_api_key") || "",
+        }
+      : null;
+    window.history.replaceState({}, "", "/");
+    if (appTok) {
+      setToken(appTok);
+    } else if (prefill) {
+      await showSignupScreen(prefill);
+      return;
+    }
+  }
+
   if (!introPlayedThisLoad) {
     introPlayedThisLoad = true;
     await playStartupIntro(3400);

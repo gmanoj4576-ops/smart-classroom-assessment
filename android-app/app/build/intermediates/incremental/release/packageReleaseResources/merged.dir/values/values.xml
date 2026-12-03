@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_emerald">#10B981</color>
+    <color name="brand_navy">#0F172A</color>
+    <color name="brand_royal">#1E3A8A</color>
+    <color name="brand_sky">#0EA5E9</color>
+    <color name="surface_light">#F8FAFC</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#475569</color>
+    <color name="white">#FFFFFF</color>
+    <string name="app_name">ClassRecap Daily</string>
+    <string name="app_tagline">Recap Today\'s Class with Daily Assessment</string>
+    <string name="offline_subtitle">Please check your internet connection or verify the ClassRecap server URL.</string>
+    <string name="offline_title">Unable to Connect</string>
+    <string name="retry">Retry</string>
+    <string name="server_settings">Server URL</string>
+    <style name="Theme.ClassRecapDaily" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand_sky</item>
+        <item name="colorPrimaryDark">@color/brand_navy</item>
+        <item name="colorAccent">@color/brand_emerald</item>
+        <item name="android:statusBarColor">@color/brand_navy</item>
+        <item name="android:navigationBarColor">@color/brand_navy</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="Theme.ClassRecapDaily.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/brand_navy</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.ClassRecapDaily</item>
+    </style>
+</resources>

@@ -57,8 +57,43 @@ async function runFirebasePopup(fbConfig) {
   };
 }
 
+export async function runFirebaseRedirectFlow(serverConfig = null) {
+  const fbConfig = getSavedFirebaseConfig(serverConfig);
+  if (!fbConfig) {
+    throw new Error("Firebase Web Config is not configured on the server.");
+  }
+  const [{ initializeApp, getApps }, { getAuth, getRedirectResult, signInWithRedirect, GoogleAuthProvider }] =
+    await Promise.all([
+      import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js"),
+    ]);
+  const app = getApps().length ? getApps()[0] : initializeApp(fbConfig);
+  const auth = getAuth(app);
+  const result = await getRedirectResult(auth);
+  if (result && result.user) {
+    const idToken = await result.user.getIdToken();
+    return {
+      id_token: idToken,
+      firebase_api_key: fbConfig.apiKey,
+      email: result.user.email,
+      full_name: result.user.displayName || result.user.email?.split("@")[0] || "Google User",
+      google_uid: result.user.uid,
+    };
+  }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  await signInWithRedirect(auth, provider);
+  return null;
+}
+
 export function promptGoogleAccount({ serverFirebaseConfig = null, defaultName = "", defaultEmail = "" } = {}) {
   return new Promise((resolve, reject) => {
+    if (window.ClassRecapAndroid && typeof window.ClassRecapAndroid.startGoogleSignIn === "function") {
+      window.ClassRecapAndroid.startGoogleSignIn(`${window.location.origin}/?app_google_auth=1`);
+      reject(new Error("cancelled"));
+      return;
+    }
+
     const activeFb = getSavedFirebaseConfig(serverFirebaseConfig);
     if (activeFb) {
       runFirebasePopup(activeFb)

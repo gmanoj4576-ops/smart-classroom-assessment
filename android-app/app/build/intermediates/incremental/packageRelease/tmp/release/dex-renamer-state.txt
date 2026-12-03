@@ -1,0 +1,4 @@
+#Thu Dec 03 14:34:18 IST 2026
+base.0=/Users/manojmanu/Desktop/untitled folder/classroom assesment/android-app/app/build/intermediates/dex/release/minifyReleaseWithR8/classes.dex
+path.0=classes.dex
+renamed.0=classes.dex
