@@ -1404,4 +1404,17 @@ export async function renderTeacherView(container, user, options = {}) {
 
   await loadAll();
   render();
+
+  const syncTimer = setInterval(async () => {
+    if (!container.isConnected) {
+      clearInterval(syncTimer);
+      return;
+    }
+    if (document.visibilityState !== "visible" || activeTab === "create") return;
+    if (document.getElementById("app-dialog")?.open) return;
+    try {
+      await loadAll();
+      render();
+    } catch (_) {}
+  }, 15000);
 }

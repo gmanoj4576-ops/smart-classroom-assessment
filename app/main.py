@@ -18,7 +18,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 async def lifespan(_: FastAPI):
     init_db()
     restored = restore_sqlite_from_mongodb()
-    seed_database(force=False)
+    seed_database(force=False, include_demo_data=False)
     if not restored.get("restored"):
         sync_sqlite_to_mongodb()
     yield

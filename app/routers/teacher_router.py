@@ -22,7 +22,7 @@ from app.schemas import (
 from app.services.ai_question_service import generate_questions_from_material
 from app.services.export_service import build_csv_bytes, build_pdf_summary_bytes, build_xlsx_bytes
 from app.services.material_parser import extract_material_text
-from app.services.mongo_service import sync_tables_to_mongodb
+from app.services.mongo_service import restore_tables_from_mongodb, sync_tables_to_mongodb
 from app.services.whatsapp_service import dispatch_whatsapp_event
 
 router = APIRouter(prefix="/api/teacher", tags=["Teacher"])
@@ -68,6 +68,7 @@ def _assert_teacher_owns_assessment(conn, teacher_id: int, assessment_id: int) -
 
 @router.get("/dashboard")
 def get_teacher_dashboard(current_user: dict = Depends(teacher_only)):
+    restore_tables_from_mongodb(["users", "teacher_profiles", "teacher_assignments", "student_profiles", "assessments", "attempts", "subjects", "sections", "classes"])
     with db_session() as conn:
         assignments = conn.execute(
             "SELECT DISTINCT section_id, subject_id FROM teacher_assignments WHERE teacher_user_id = ?",
@@ -138,6 +139,7 @@ def get_teacher_dashboard(current_user: dict = Depends(teacher_only)):
 
 @router.get("/assignments")
 def get_teacher_assignments(current_user: dict = Depends(teacher_only)):
+    restore_tables_from_mongodb(["users", "teacher_assignments", "student_profiles", "sections", "subjects", "classes", "programmes", "whatsapp_groups"])
     with db_session() as conn:
         assignments = [
             dict(r)
@@ -380,6 +382,7 @@ def ai_generate_questions(payload: AIGenerateRequest, current_user: dict = Depen
 
 @router.get("/assessments")
 def list_teacher_assessments(current_user: dict = Depends(teacher_only)):
+    restore_tables_from_mongodb(["assessments", "questions", "assessment_attendance", "attempts"])
     with db_session() as conn:
         rows = conn.execute(
             """
@@ -559,7 +562,8 @@ def delete_assessment(assessment_id: int, current_user: dict = Depends(teacher_o
         _assert_teacher_owns_assessment(conn, current_user["id"], assessment_id)
         conn.execute("DELETE FROM assessments WHERE id = ?", (assessment_id,))
         _log_teacher_activity(conn, current_user, "DELETE_ASSESSMENT", "assessment", str(assessment_id), f"Deleted assessment #{assessment_id}")
-        return {"ok": True}
+    sync_tables_to_mongodb(["assessments", "questions", "attempts", "attempt_answers", "assessment_attendance", "whatsapp_dispatches"])
+    return {"ok": True}
 
 
 @router.get("/assessments/{assessment_id}")
@@ -760,13 +764,15 @@ def save_assessment_attendance(
             str(assessment_id),
             f"Present: {present_cnt}, Absent: {absent_cnt}. Reason: {payload.correction_reason or 'Initial marking'}",
         )
-        return {"ok": True, "attendance_finalized": payload.finalize or already_finalized, "present": present_cnt, "absent": absent_cnt}
+    sync_tables_to_mongodb(["assessments", "assessment_attendance", "activity_logs"])
+    return {"ok": True, "attendance_finalized": payload.finalize or already_finalized, "present": present_cnt, "absent": absent_cnt}
 
 
 # --- Live Monitoring, Network Interruptions & Fair Violation Review ---
 
 @router.get("/assessments/{assessment_id}/monitor")
 def monitor_assessment(assessment_id: int, current_user: dict = Depends(teacher_only)):
+    restore_tables_from_mongodb(["assessments", "assessment_attendance", "attempts", "attempt_answers", "violation_logs", "network_events", "student_profiles", "users"])
     with db_session() as conn:
         assessment = _assert_teacher_owns_assessment(conn, current_user["id"], assessment_id)
         roster = [
@@ -1060,6 +1066,7 @@ def release_results(
     dispatch = None
     if should_dispatch:
         dispatch = dispatch_whatsapp_event(assessment_id, "result_released", current_user["id"], base_url=base_url)
+    sync_tables_to_mongodb(["assessments", "whatsapp_dispatches", "activity_logs"])
     return {"ok": True, "results_released": True, "whatsapp_dispatch": dispatch}
 
 

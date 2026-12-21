@@ -805,4 +805,17 @@ export async function renderStudentView(container, user, { pendingJoinCode, clea
   if (pendingJoinCode) {
     validateAndPromptLaunch(pendingJoinCode);
   }
+
+  const syncTimer = setInterval(async () => {
+    if (!container.isConnected) {
+      clearInterval(syncTimer);
+      return;
+    }
+    if (document.visibilityState !== "visible" || activeExam || resultView) return;
+    if (document.getElementById("app-dialog")?.open) return;
+    try {
+      await loadDashboard();
+      render();
+    } catch (_) {}
+  }, 15000);
 }

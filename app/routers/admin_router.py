@@ -23,7 +23,12 @@ from app.schemas import (
     WhatsAppGroupUpsert,
 )
 from app.services.export_service import build_csv_bytes, build_pdf_summary_bytes, build_xlsx_bytes
-from app.services.mongo_service import check_mongo_health, sync_sqlite_to_mongodb
+from app.services.mongo_service import (
+    check_mongo_health,
+    restore_tables_from_mongodb,
+    sync_sqlite_to_mongodb,
+    sync_tables_to_mongodb,
+)
 from app.services.retention_service import run_retention_sweep
 from app.services.roster_service import (
     generate_roster_template_csv,
@@ -47,6 +52,7 @@ def _log_activity(conn, actor: dict, action: str, entity_type: str, entity_id: s
 
 @router.get("/hierarchy")
 def get_hierarchy(_: dict = Depends(admin_only)):
+    restore_tables_from_mongodb(["departments", "programmes", "academic_terms", "classes", "sections", "subjects", "teacher_assignments", "users"])
     with db_session() as conn:
         departments = [dict(r) for r in conn.execute("SELECT * FROM departments ORDER BY code").fetchall()]
         programmes = [
@@ -226,9 +232,11 @@ def create_teacher_assignment(payload: TeacherAssignmentCreate, _: dict = Depend
                 (payload.teacher_user_id, payload.section_id, payload.subject_id, payload.term_id),
             )
             row = conn.execute("SELECT * FROM teacher_assignments WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row)
+            res = dict(row)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Could not assign teacher: {exc}")
+    sync_tables_to_mongodb(["teacher_assignments"])
+    return res
 
 
 @router.get("/whatsapp-groups")
@@ -444,6 +452,7 @@ def list_users(
     section_id: Optional[int] = Query(None),
     _: dict = Depends(admin_only),
 ):
+    restore_tables_from_mongodb(["users", "teacher_profiles", "student_profiles", "teacher_assignments"])
     search = f"%{q.strip().lower()}%"
     with db_session() as conn:
         t_clauses = ["u.role = 'teacher'"]
@@ -556,7 +565,8 @@ def delete_assignment(assign_id: int, current_user: dict = Depends(admin_only)):
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Assignment not found")
         _log_activity(conn, current_user, "DELETE_ASSIGNMENT", "assignment", str(assign_id), f"Removed assignment #{assign_id}")
-        return {"ok": True}
+    sync_tables_to_mongodb(["teacher_assignments", "activity_logs"])
+    return {"ok": True}
 
 
 @router.post("/users/teacher")
@@ -586,7 +596,8 @@ def create_teacher_account(payload: AdminTeacherCreate, current_user: dict = Dep
                 (uid, payload.assigned_section_id, payload.assigned_subject_id, term["id"] if term else None),
             )
         _log_activity(conn, current_user, "CREATE_TEACHER", "user", str(uid), f"Created teacher {emp_id} (username: {username})")
-        return {"id": uid, "username": username, "employee_id": emp_id, "email": email}
+    sync_tables_to_mongodb(["users", "teacher_profiles", "teacher_assignments", "activity_logs"])
+    return {"id": uid, "username": username, "employee_id": emp_id, "email": email}
 
 
 @router.put("/users/teacher/{user_id}")
@@ -603,7 +614,8 @@ def update_teacher_account(user_id: int, payload: AdminTeacherUpdate, current_us
             (payload.department_id, payload.designation.strip(), user_id),
         )
         _log_activity(conn, current_user, "UPDATE_TEACHER", "user", str(user_id), f"Updated teacher #{user_id}")
-        return {"ok": True}
+    sync_tables_to_mongodb(["users", "teacher_profiles", "activity_logs"])
+    return {"ok": True}
 
 
 @router.post("/users/student")
@@ -636,7 +648,8 @@ def create_student_account(payload: AdminStudentCreate, current_user: dict = Dep
             ),
         )
         _log_activity(conn, current_user, "CREATE_STUDENT", "user", str(uid), f"Added student {roll} (username: {username}) to section #{payload.section_id}")
-        return {"id": uid, "username": username, "roll_number": roll, "email": email}
+    sync_tables_to_mongodb(["users", "student_profiles", "activity_logs"])
+    return {"id": uid, "username": username, "roll_number": roll, "email": email}
 
 
 @router.put("/users/student/{user_id}")
@@ -663,7 +676,8 @@ def update_student_account(user_id: int, payload: AdminStudentUpdate, current_us
             ),
         )
         _log_activity(conn, current_user, "UPDATE_STUDENT", "user", str(user_id), f"Updated student #{user_id}")
-        return {"ok": True}
+    sync_tables_to_mongodb(["users", "student_profiles", "activity_logs"])
+    return {"ok": True}
 
 
 @router.post("/users/{user_id}/toggle-active")

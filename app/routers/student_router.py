@@ -9,6 +9,7 @@ from app.auth import require_role
 from app.database import db_session
 from app.schemas import HeartbeatRequest, NetworkEventRequest, ViolationReportRequest
 from app.services.export_service import build_pdf_summary_bytes
+from app.services.mongo_service import restore_tables_from_mongodb, sync_tables_to_mongodb
 
 router = APIRouter(prefix="/api/student", tags=["Student"])
 student_only = require_role("student")
@@ -181,6 +182,7 @@ def _compute_official_score(attempts: List[Dict[str, Any]], policy: str) -> Opti
 
 @router.get("/dashboard")
 def student_dashboard(current_user: dict = Depends(student_only)):
+    restore_tables_from_mongodb(["assessments", "questions", "assessment_attendance", "assessment_accommodations", "student_profiles", "users", "attempts", "attempt_answers", "subjects"])
     with db_session() as conn:
         sp = conn.execute(
             """
@@ -261,6 +263,7 @@ def student_dashboard(current_user: dict = Depends(student_only)):
 
 @router.get("/join/{access_code}")
 def validate_qr_join(access_code: str, request: Request, current_user: dict = Depends(student_only)):
+    restore_tables_from_mongodb(["assessments", "questions", "assessment_attendance", "assessment_accommodations", "student_profiles", "users"])
     code_or_pin = access_code.strip().upper()
     with db_session() as conn:
         sp = conn.execute("SELECT section_id FROM student_profiles WHERE user_id = ?", (current_user["id"],)).fetchone()
@@ -629,7 +632,8 @@ def submit_attempt(attempt_id: int, current_user: dict = Depends(student_only)):
             return {"attempt": dict(attempt)}
         assessment = dict(conn.execute("SELECT * FROM assessments WHERE id = ?", (attempt["assessment_id"],)).fetchone())
         finalized = _finalize_and_score_attempt(conn, attempt_id, assessment, "submitted")
-        return {"attempt": finalized}
+    sync_tables_to_mongodb(["attempts", "attempt_answers"])
+    return {"attempt": finalized}
 
 
 @router.get("/assessments/{assessment_id}/result")

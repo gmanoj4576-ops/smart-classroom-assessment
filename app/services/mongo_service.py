@@ -8,12 +8,14 @@ MongoDB Atlas bidirectional persistence & sync service.
 """
 
 import os
+import time
 from typing import Any, Dict, Iterable, List
 
 from app.config import MONGODB_DB_NAME, MONGODB_URI
 from app.database import db_session
 
 _CLIENT = None
+_LAST_PULL_TS: Dict[str, float] = {}
 _SYNC_TABLES: List[str] = [
     "institutional_policies",
     "departments",
@@ -65,6 +67,7 @@ def check_mongo_health() -> Dict[str, Any]:
 
         client = MongoClient(uri, serverSelectionTimeoutMS=4000, connectTimeoutMS=4000)
         client.admin.command("ping")
+        client.close()
         db_name = os.environ.get("MONGODB_DB_NAME", MONGODB_DB_NAME)
         return {"configured": True, "status": "connected", "database": db_name}
     except Exception as exc:
@@ -85,18 +88,23 @@ def sync_tables_to_mongodb(tables: Iterable[str]) -> Dict[str, Any]:
                     continue
                 rows = [dict(r) for r in conn.execute(f"SELECT * FROM {tbl}").fetchall()]
                 if not rows:
+                    db[tbl].delete_many({})
                     synced_counts[tbl] = 0
                     continue
                 ops = []
+                active_ids = []
                 for row in rows:
                     doc = dict(row)
                     pk = doc.get("id") if "id" in doc else doc.get("user_id")
                     if pk is not None:
                         doc["_id"] = pk
+                        active_ids.append(pk)
                         ops.append(ReplaceOne({"_id": pk}, doc, upsert=True))
                 if ops:
                     db[tbl].bulk_write(ops, ordered=False)
+                    db[tbl].delete_many({"_id": {"$nin": active_ids}})
                 synced_counts[tbl] = len(ops)
+                _LAST_PULL_TS[tbl] = time.monotonic()
         return {"synced": True, "collections": synced_counts}
     except Exception as exc:
         return {"synced": False, "detail": str(exc)}
@@ -104,6 +112,57 @@ def sync_tables_to_mongodb(tables: Iterable[str]) -> Dict[str, Any]:
 
 def sync_sqlite_to_mongodb() -> Dict[str, Any]:
     return sync_tables_to_mongodb(_SYNC_TABLES)
+
+
+def restore_tables_from_mongodb(tables: Iterable[str], min_interval_seconds: float = 2.0) -> Dict[str, Any]:
+    """
+    Lightweight live pull from MongoDB Atlas into local SQLite for the requested tables
+    so all Vercel serverless workers see newly created/assigned users, sections,
+    and assessments in real time.
+    """
+    db = _get_db()
+    if db is None:
+        return {"restored": False}
+    now = time.monotonic()
+    due_tables = [t for t in tables if t in _SYNC_TABLES and (now - _LAST_PULL_TS.get(t, 0.0)) >= min_interval_seconds]
+    if not due_tables:
+        return {"restored": True, "cached": True}
+    try:
+        restored_counts: Dict[str, int] = {}
+        with db_session() as conn:
+            conn.execute("PRAGMA foreign_keys = OFF;")
+            for tbl in due_tables:
+                docs = list(db[tbl].find({}))
+                cols_info = conn.execute(f"PRAGMA table_info({tbl})").fetchall()
+                valid_cols = {c["name"] for c in cols_info}
+                pk_col = "id" if "id" in valid_cols else ("user_id" if "user_id" in valid_cols else None)
+                active_pks = []
+                count = 0
+                for doc in docs:
+                    clean = {k: v for k, v in doc.items() if k in valid_cols}
+                    if not clean:
+                        continue
+                    if pk_col and pk_col in clean:
+                        active_pks.append(clean[pk_col])
+                    col_names = ", ".join(clean.keys())
+                    placeholders = ", ".join("?" for _ in clean)
+                    conn.execute(
+                        f"INSERT OR REPLACE INTO {tbl} ({col_names}) VALUES ({placeholders})",
+                        list(clean.values()),
+                    )
+                    count += 1
+                if pk_col:
+                    if active_pks:
+                        marks = ", ".join("?" for _ in active_pks)
+                        conn.execute(f"DELETE FROM {tbl} WHERE {pk_col} NOT IN ({marks})", active_pks)
+                    elif db[tbl].count_documents({}, limit=1) == 0:
+                        conn.execute(f"DELETE FROM {tbl}")
+                restored_counts[tbl] = count
+                _LAST_PULL_TS[tbl] = now
+            conn.execute("PRAGMA foreign_keys = ON;")
+        return {"restored": True, "collections": restored_counts}
+    except Exception as exc:
+        return {"restored": False, "detail": str(exc)}
 
 
 def restore_sqlite_from_mongodb() -> Dict[str, Any]:

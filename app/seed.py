@@ -11,7 +11,7 @@ from app.database import db_session, init_db
 from app.services.whatsapp_service import dispatch_whatsapp_event
 
 
-def seed_database(force: bool = False) -> None:
+def seed_database(force: bool = False, include_demo_data: bool = True) -> None:
     init_db()
     with db_session() as conn:
         existing = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
@@ -120,6 +120,9 @@ def seed_database(force: bool = False) -> None:
             """,
             ("admin.director", "admin@aurelia.edu", hash_password("Admin@2026"), "Dr. Elena Vance (Controller of Exams)", "+91-9800000001"),
         ).lastrowid
+
+        if not include_demo_data:
+            return
 
         t1_id = conn.execute(
             """
