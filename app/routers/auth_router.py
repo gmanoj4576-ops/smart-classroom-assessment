@@ -9,7 +9,12 @@ from app.auth import create_access_token, get_current_user, hash_password, verif
 from app.config import COOKIE_NAME, FIREBASE_WEB_CONFIG, STRICT_ROLES
 from app.database import db_session
 from app.schemas import ChangePasswordRequest, GoogleLoginRequest, LoginRequest, ProfileUpdateRequest, SignupRequest
-from app.services.mongo_service import check_mongo_health, fetch_and_cache_user_from_mongodb, sync_tables_to_mongodb
+from app.services.mongo_service import (
+    check_mongo_health,
+    fetch_and_cache_user_from_mongodb,
+    restore_tables_from_mongodb,
+    sync_tables_to_mongodb,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
@@ -312,17 +317,22 @@ def signup(payload: SignupRequest, response: Response):
 
 @router.get("/public-hierarchy")
 def public_hierarchy():
+    restore_tables_from_mongodb(["departments", "programmes", "academic_terms", "classes", "sections", "subjects"])
     with db_session() as conn:
         departments = [dict(r) for r in conn.execute("SELECT id, code, name FROM departments ORDER BY code").fetchall()]
         programmes = [dict(r) for r in conn.execute("SELECT id, department_id, code, name FROM programmes ORDER BY code").fetchall()]
-        classes = [dict(r) for r in conn.execute("SELECT id, programme_id, year_number, name FROM classes ORDER BY year_number, name").fetchall()]
+        terms = [dict(r) for r in conn.execute("SELECT id, code, name, is_current FROM academic_terms ORDER BY is_current DESC, start_date DESC").fetchall()]
+        classes = [dict(r) for r in conn.execute("SELECT id, programme_id, term_id, year_number, name FROM classes ORDER BY year_number, name").fetchall()]
         sections = [dict(r) for r in conn.execute("SELECT id, class_id, name FROM sections ORDER BY name").fetchall()]
+        subjects = [dict(r) for r in conn.execute("SELECT id, department_id, programme_id, class_id, code, name FROM subjects ORDER BY code").fetchall()]
     fb_enabled = bool(FIREBASE_WEB_CONFIG.get("apiKey") and FIREBASE_WEB_CONFIG.get("authDomain") and FIREBASE_WEB_CONFIG.get("projectId"))
     return {
         "departments": departments,
         "programmes": programmes,
+        "terms": terms,
         "classes": classes,
         "sections": sections,
+        "subjects": subjects,
         "firebase_enabled": fb_enabled,
         "firebase_config": FIREBASE_WEB_CONFIG if fb_enabled else None,
     }

@@ -143,9 +143,11 @@ def create_department(payload: DepartmentCreate, _: dict = Depends(admin_only)):
                 (payload.code.strip().upper(), payload.name.strip(), payload.head_name.strip()),
             )
             row = conn.execute("SELECT * FROM departments WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row)
+            res = dict(row)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Could not create department: {exc}")
+    sync_tables_to_mongodb(["departments"])
+    return res
 
 
 @router.post("/programmes")
@@ -157,9 +159,11 @@ def create_programme(payload: ProgrammeCreate, _: dict = Depends(admin_only)):
                 (payload.department_id, payload.code.strip().upper(), payload.name.strip(), payload.duration_years),
             )
             row = conn.execute("SELECT * FROM programmes WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row)
+            res = dict(row)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Could not create programme: {exc}")
+    sync_tables_to_mongodb(["programmes"])
+    return res
 
 
 @router.post("/terms")
@@ -173,9 +177,11 @@ def create_term(payload: TermCreate, _: dict = Depends(admin_only)):
                 (payload.code.strip().upper(), payload.name.strip(), payload.start_date, payload.end_date, 1 if payload.is_current else 0),
             )
             row = conn.execute("SELECT * FROM academic_terms WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row)
+            res = dict(row)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Could not create term: {exc}")
+    sync_tables_to_mongodb(["academic_terms"])
+    return res
 
 
 @router.post("/classes")
@@ -187,9 +193,11 @@ def create_class(payload: ClassCreate, _: dict = Depends(admin_only)):
                 (payload.programme_id, payload.term_id, payload.year_number, payload.name.strip()),
             )
             row = conn.execute("SELECT * FROM classes WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row)
+            res = dict(row)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Could not create class: {exc}")
+    sync_tables_to_mongodb(["classes"])
+    return res
 
 
 @router.post("/sections")
@@ -201,9 +209,11 @@ def create_section(payload: SectionCreate, _: dict = Depends(admin_only)):
                 (payload.class_id, payload.name.strip().upper(), payload.capacity),
             )
             row = conn.execute("SELECT * FROM sections WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row)
+            res = dict(row)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Could not create section: {exc}")
+    sync_tables_to_mongodb(["sections"])
+    return res
 
 
 @router.post("/subjects")
@@ -215,9 +225,11 @@ def create_subject(payload: SubjectCreate, _: dict = Depends(admin_only)):
                 (payload.department_id, payload.programme_id, payload.class_id, payload.code.strip().upper(), payload.name.strip(), payload.credits),
             )
             row = conn.execute("SELECT * FROM subjects WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row)
+            res = dict(row)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Could not create subject: {exc}")
+    sync_tables_to_mongodb(["subjects"])
+    return res
 
 
 @router.post("/assignments")
@@ -525,37 +537,110 @@ def update_department(dept_id: int, payload: DepartmentCreate, current_user: dic
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Department not found")
         _log_activity(conn, current_user, "UPDATE_DEPARTMENT", "department", str(dept_id), f"Updated {payload.code}")
-        return dict(conn.execute("SELECT * FROM departments WHERE id = ?", (dept_id,)).fetchone())
+        res = dict(conn.execute("SELECT * FROM departments WHERE id = ?", (dept_id,)).fetchone())
+    sync_tables_to_mongodb(["departments", "activity_logs"])
+    return res
 
 
 @router.delete("/departments/{dept_id}")
 def delete_department(dept_id: int, current_user: dict = Depends(admin_only)):
     with db_session() as conn:
-        cur = conn.execute("DELETE FROM departments WHERE id = ?", (dept_id,))
-        if cur.rowcount == 0:
+        if not conn.execute("SELECT id FROM departments WHERE id = ?", (dept_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Department not found")
+        subj_ids = [r["id"] for r in conn.execute("SELECT id FROM subjects WHERE department_id = ?", (dept_id,)).fetchall()]
+        if subj_ids:
+            ph = ",".join("?" * len(subj_ids))
+            conn.execute(f"DELETE FROM assessments WHERE subject_id IN ({ph})", subj_ids)
+            conn.execute(f"DELETE FROM teacher_assignments WHERE subject_id IN ({ph})", subj_ids)
+            conn.execute(f"UPDATE teaching_materials SET subject_id = NULL WHERE subject_id IN ({ph})", subj_ids)
+        conn.execute("UPDATE teacher_profiles SET department_id = NULL WHERE department_id = ?", (dept_id,))
+        conn.execute("UPDATE student_profiles SET department_id = NULL WHERE department_id = ?", (dept_id,))
+        conn.execute("DELETE FROM subjects WHERE department_id = ?", (dept_id,))
+        conn.execute("DELETE FROM programmes WHERE department_id = ?", (dept_id,))
+        conn.execute("DELETE FROM departments WHERE id = ?", (dept_id,))
         _log_activity(conn, current_user, "DELETE_DEPARTMENT", "department", str(dept_id), f"Deleted department #{dept_id}")
-        return {"ok": True}
+    sync_tables_to_mongodb(["departments", "programmes", "classes", "sections", "subjects", "teacher_assignments", "teacher_profiles", "student_profiles", "assessments", "questions", "attempts", "attempt_answers", "assessment_attendance", "teaching_materials", "activity_logs"])
+    return {"ok": True}
 
 
 @router.delete("/programmes/{prog_id}")
 def delete_programme(prog_id: int, current_user: dict = Depends(admin_only)):
     with db_session() as conn:
-        cur = conn.execute("DELETE FROM programmes WHERE id = ?", (prog_id,))
-        if cur.rowcount == 0:
+        if not conn.execute("SELECT id FROM programmes WHERE id = ?", (prog_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Programme not found")
+        subj_ids = [r["id"] for r in conn.execute("SELECT id FROM subjects WHERE programme_id = ?", (prog_id,)).fetchall()]
+        if subj_ids:
+            ph = ",".join("?" * len(subj_ids))
+            conn.execute(f"DELETE FROM assessments WHERE subject_id IN ({ph})", subj_ids)
+            conn.execute(f"DELETE FROM teacher_assignments WHERE subject_id IN ({ph})", subj_ids)
+            conn.execute(f"UPDATE teaching_materials SET subject_id = NULL WHERE subject_id IN ({ph})", subj_ids)
+        conn.execute("UPDATE student_profiles SET programme_id = NULL WHERE programme_id = ?", (prog_id,))
+        conn.execute("DELETE FROM subjects WHERE programme_id = ?", (prog_id,))
+        conn.execute("DELETE FROM programmes WHERE id = ?", (prog_id,))
         _log_activity(conn, current_user, "DELETE_PROGRAMME", "programme", str(prog_id), f"Deleted programme #{prog_id}")
-        return {"ok": True}
+    sync_tables_to_mongodb(["programmes", "classes", "sections", "subjects", "teacher_assignments", "student_profiles", "assessments", "questions", "attempts", "attempt_answers", "assessment_attendance", "teaching_materials", "activity_logs"])
+    return {"ok": True}
+
+
+@router.delete("/terms/{term_id}")
+def delete_term(term_id: int, current_user: dict = Depends(admin_only)):
+    with db_session() as conn:
+        if not conn.execute("SELECT id FROM academic_terms WHERE id = ?", (term_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Academic term not found")
+        conn.execute("UPDATE classes SET term_id = NULL WHERE term_id = ?", (term_id,))
+        conn.execute("UPDATE teacher_assignments SET term_id = NULL WHERE term_id = ?", (term_id,))
+        conn.execute("UPDATE assessments SET term_id = NULL WHERE term_id = ?", (term_id,))
+        conn.execute("DELETE FROM academic_terms WHERE id = ?", (term_id,))
+        _log_activity(conn, current_user, "DELETE_TERM", "academic_term", str(term_id), f"Deleted academic term #{term_id}")
+    sync_tables_to_mongodb(["academic_terms", "classes", "teacher_assignments", "assessments", "activity_logs"])
+    return {"ok": True}
+
+
+@router.delete("/classes/{class_id}")
+def delete_class(class_id: int, current_user: dict = Depends(admin_only)):
+    with db_session() as conn:
+        if not conn.execute("SELECT id FROM classes WHERE id = ?", (class_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Class not found")
+        sec_ids = [r["id"] for r in conn.execute("SELECT id FROM sections WHERE class_id = ?", (class_id,)).fetchall()]
+        if sec_ids:
+            ph = ",".join("?" * len(sec_ids))
+            conn.execute(f"DELETE FROM assessments WHERE section_id IN ({ph})", sec_ids)
+            conn.execute(f"DELETE FROM teacher_assignments WHERE section_id IN ({ph})", sec_ids)
+            conn.execute(f"UPDATE student_profiles SET section_id = NULL WHERE section_id IN ({ph})", sec_ids)
+        conn.execute("UPDATE student_profiles SET class_id = NULL WHERE class_id = ?", (class_id,))
+        conn.execute("DELETE FROM subjects WHERE class_id = ?", (class_id,))
+        conn.execute("DELETE FROM classes WHERE id = ?", (class_id,))
+        _log_activity(conn, current_user, "DELETE_CLASS", "class", str(class_id), f"Deleted class #{class_id}")
+    sync_tables_to_mongodb(["classes", "sections", "subjects", "teacher_assignments", "student_profiles", "assessments", "questions", "attempts", "attempt_answers", "assessment_attendance", "activity_logs"])
+    return {"ok": True}
+
+
+@router.delete("/sections/{section_id}")
+def delete_section(section_id: int, current_user: dict = Depends(admin_only)):
+    with db_session() as conn:
+        if not conn.execute("SELECT id FROM sections WHERE id = ?", (section_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Section not found")
+        conn.execute("DELETE FROM assessments WHERE section_id = ?", (section_id,))
+        conn.execute("DELETE FROM teacher_assignments WHERE section_id = ?", (section_id,))
+        conn.execute("UPDATE student_profiles SET section_id = NULL WHERE section_id = ?", (section_id,))
+        conn.execute("DELETE FROM sections WHERE id = ?", (section_id,))
+        _log_activity(conn, current_user, "DELETE_SECTION", "section", str(section_id), f"Deleted section #{section_id}")
+    sync_tables_to_mongodb(["sections", "teacher_assignments", "student_profiles", "assessments", "questions", "attempts", "attempt_answers", "assessment_attendance", "activity_logs"])
+    return {"ok": True}
 
 
 @router.delete("/subjects/{subj_id}")
 def delete_subject(subj_id: int, current_user: dict = Depends(admin_only)):
     with db_session() as conn:
-        cur = conn.execute("DELETE FROM subjects WHERE id = ?", (subj_id,))
-        if cur.rowcount == 0:
+        if not conn.execute("SELECT id FROM subjects WHERE id = ?", (subj_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Subject not found")
+        conn.execute("DELETE FROM assessments WHERE subject_id = ?", (subj_id,))
+        conn.execute("DELETE FROM teacher_assignments WHERE subject_id = ?", (subj_id,))
+        conn.execute("UPDATE teaching_materials SET subject_id = NULL WHERE subject_id = ?", (subj_id,))
+        conn.execute("DELETE FROM subjects WHERE id = ?", (subj_id,))
         _log_activity(conn, current_user, "DELETE_SUBJECT", "subject", str(subj_id), f"Deleted subject #{subj_id}")
-        return {"ok": True}
+    sync_tables_to_mongodb(["subjects", "teacher_assignments", "assessments", "questions", "attempts", "attempt_answers", "assessment_attendance", "teaching_materials", "activity_logs"])
+    return {"ok": True}
 
 
 @router.delete("/assignments/{assign_id}")

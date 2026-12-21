@@ -108,7 +108,7 @@ async function renderAuthenticatedShell(user) {
     currentView = "dashboard";
     setPortalMenu([]);
     if (currentUser.role === "admin_teacher") {
-      await renderAdminView(container, currentUser);
+      await renderAdminView(container, currentUser, { setPortalMenu, initialSection });
     } else if (currentUser.role === "teacher") {
       await renderTeacherView(container, currentUser, { setPortalMenu, initialSection });
     } else if (currentUser.role === "student") {

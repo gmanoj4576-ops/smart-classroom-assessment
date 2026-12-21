@@ -139,7 +139,7 @@ def get_teacher_dashboard(current_user: dict = Depends(teacher_only)):
 
 @router.get("/assignments")
 def get_teacher_assignments(current_user: dict = Depends(teacher_only)):
-    restore_tables_from_mongodb(["users", "teacher_assignments", "student_profiles", "sections", "subjects", "classes", "programmes", "whatsapp_groups"])
+    restore_tables_from_mongodb(["users", "teacher_assignments", "student_profiles", "academic_terms", "sections", "subjects", "classes", "programmes", "whatsapp_groups"])
     with db_session() as conn:
         assignments = [
             dict(r)

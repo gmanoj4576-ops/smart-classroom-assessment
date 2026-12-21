@@ -1,16 +1,17 @@
 import { api, downloadFile, esc, openModal, toast } from "../api.js";
 
-const NAV_TABS = [
-  { id: "overview", label: "Dashboard & Analytics" },
-  { id: "hierarchy", label: "Academic Management" },
-  { id: "roster", label: "Teachers, Students & Import" },
-  { id: "whatsapp", label: "WhatsApp Groups & Logs" },
-  { id: "policies", label: "Assessment Policies" },
-  { id: "audit", label: "Activity, Violations & Reports" },
+const ADMIN_SECTIONS = [
+  { id: "overview", icon: "📊", label: "Dashboard & Analytics" },
+  { id: "hierarchy", icon: "🏫", label: "Academic Management" },
+  { id: "roster", icon: "👥", label: "Users & Excel Import" },
+  { id: "whatsapp", icon: "💬", label: "WhatsApp & Logs" },
+  { id: "policies", icon: "🛡️", label: "Assessment Policies" },
+  { id: "audit", icon: "📋", label: "Activity & Reports" },
 ];
 
-export async function renderAdminView(container, user) {
-  let activeTab = "overview";
+export async function renderAdminView(container, user, options = {}) {
+  const { setPortalMenu, initialSection } = options;
+  let activeTab = initialSection && ADMIN_SECTIONS.some((s) => s.id === initialSection) ? initialSection : "overview";
   const state = {
     analytics: null,
     hierarchy: null,
@@ -77,21 +78,40 @@ export async function renderAdminView(container, user) {
     });
   }
 
+  function syncMenu() {
+    if (!setPortalMenu) return;
+    setPortalMenu(
+      ADMIN_SECTIONS.map((s) => ({
+        id: s.id,
+        icon: s.icon,
+        label: s.label,
+        active: activeTab === s.id,
+        onSelect: () => {
+          activeTab = s.id;
+          render();
+        },
+      }))
+    );
+  }
+
   function render() {
+    syncMenu();
+    const curSec = ADMIN_SECTIONS.find((s) => s.id === activeTab) || ADMIN_SECTIONS[0];
     container.innerHTML = `
-      <div class="workspace">
-        <aside class="sidebar" aria-label="Administrator Navigation">
-          <div class="nav-section-label">Administrator Portal</div>
-          <div class="nav-list">
-            ${NAV_TABS.map(
-              (t) => `<button type="button" class="nav-item ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${esc(t.label)}</button>`
+      <div class="ct-shell">
+        <div class="ct-subnav">
+          <div class="ct-subnav-left">
+            <span class="ct-breadcrumb">Admin Console</span>
+            <span class="ct-sep">/</span>
+            <strong class="ct-current">${esc(curSec.icon)} ${esc(curSec.label)}</strong>
+          </div>
+          <div class="ct-tabs" role="tablist" aria-label="Administrator Sections">
+            ${ADMIN_SECTIONS.map(
+              (t) => `<button type="button" class="ct-tab ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${esc(t.label)}</button>`
             ).join("")}
           </div>
-          <div style="margin-top:1rem;padding-top:0.75rem;border-top:1px solid var(--border);font-size:0.76rem;color:var(--text-muted);">
-            Signed in as<br><strong style="color:var(--text-primary);">${esc(user.full_name)}</strong>
-          </div>
-        </aside>
-        <section class="main-content" id="admin-tab-body"></section>
+        </div>
+        <section id="admin-tab-body"></section>
       </div>
     `;
 
@@ -312,7 +332,61 @@ export async function renderAdminView(container, user) {
         </div>
 
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Assign Teachers to Subjects &amp; Classes</h3></div>
+          <div class="card-header"><h3 class="card-title">Academic Years (${h.terms.length}), Classes (${h.classes.length}) &amp; Sections (${h.sections.length})</h3></div>
+          <div class="table-wrap" style="margin-bottom:0.85rem;">
+            <table>
+              <thead><tr><th>Academic Year / Term</th><th>Dates</th><th>Action</th></tr></thead>
+              <tbody>
+                ${h.terms
+                  .map(
+                    (t) => `<tr>
+                    <td><strong>${esc(t.code)}</strong> · ${esc(t.name)} ${t.is_current ? '<span class="badge badge-emerald">Current</span>' : ""}</td>
+                    <td style="font-size:0.78rem;">${esc(t.start_date)} → ${esc(t.end_date)}</td>
+                    <td><button type="button" class="btn btn-danger btn-sm del-term-btn" data-id="${t.id}" data-code="${esc(t.code)}">Delete</button></td>
+                  </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+          <div class="table-wrap" style="margin-bottom:0.85rem;">
+            <table>
+              <thead><tr><th>Class / Year</th><th>Programme</th><th>Action</th></tr></thead>
+              <tbody>
+                ${h.classes
+                  .map(
+                    (c) => `<tr>
+                    <td><strong>${esc(c.name)}</strong> (Year ${c.year_number})</td>
+                    <td>${esc(c.programme_code)}</td>
+                    <td><button type="button" class="btn btn-danger btn-sm del-class-btn" data-id="${c.id}" data-code="${esc(c.name)}">Delete</button></td>
+                  </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Section</th><th>Class</th><th>Capacity</th><th>Action</th></tr></thead>
+              <tbody>
+                ${h.sections
+                  .map(
+                    (s) => `<tr>
+                    <td><strong>Sec ${esc(s.name)}</strong></td>
+                    <td>${esc(s.class_name)}</td>
+                    <td>${s.capacity}</td>
+                    <td><button type="button" class="btn btn-danger btn-sm del-sec-btn" data-id="${s.id}" data-code="${esc(s.class_name + ' - ' + s.name)}">Delete</button></td>
+                  </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">Assign Teachers to Subjects &amp; Classes</h3></div>
           <form id="form-assign" class="form-grid" style="margin-bottom:0.9rem;">
             <div class="field"><label>Teacher</label>
               <select name="teacher_user_id" required>${state.users.teachers.map((t) => `<option value="${t.id}">${esc(t.employee_id)} · ${esc(t.full_name)}</option>`).join("")}</select>
@@ -342,7 +416,6 @@ export async function renderAdminView(container, user) {
               </tbody>
             </table>
           </div>
-        </div>
       </div>
     `;
 
@@ -417,26 +490,74 @@ export async function renderAdminView(container, user) {
 
     el.querySelectorAll(".del-dept-btn").forEach((b) => {
       b.onclick = () => confirmAction("Delete Department?", `Delete ${b.dataset.code} and its child programmes/classes?`, async () => {
-        await api(`/api/admin/departments/${b.dataset.id}`, { method: "DELETE" });
-        toast("Department deleted", "success");
-        await loadAll();
-        render();
+        try {
+          await api(`/api/admin/departments/${b.dataset.id}`, { method: "DELETE" });
+          toast("Department deleted", "success");
+          await loadAll();
+          render();
+        } catch (err) {
+          toast(err.message, "danger");
+        }
       });
     });
     el.querySelectorAll(".del-subj-btn").forEach((b) => {
       b.onclick = () => confirmAction("Delete Subject?", `Delete subject ${b.dataset.code}?`, async () => {
-        await api(`/api/admin/subjects/${b.dataset.id}`, { method: "DELETE" });
-        toast("Subject deleted", "success");
-        await loadAll();
-        render();
+        try {
+          await api(`/api/admin/subjects/${b.dataset.id}`, { method: "DELETE" });
+          toast("Subject deleted", "success");
+          await loadAll();
+          render();
+        } catch (err) {
+          toast(err.message, "danger");
+        }
+      });
+    });
+    el.querySelectorAll(".del-term-btn").forEach((b) => {
+      b.onclick = () => confirmAction("Delete Academic Term?", `Delete term ${b.dataset.code}?`, async () => {
+        try {
+          await api(`/api/admin/terms/${b.dataset.id}`, { method: "DELETE" });
+          toast("Academic term deleted", "success");
+          await loadAll();
+          render();
+        } catch (err) {
+          toast(err.message, "danger");
+        }
+      });
+    });
+    el.querySelectorAll(".del-class-btn").forEach((b) => {
+      b.onclick = () => confirmAction("Delete Class?", `Delete class ${b.dataset.code} and its sections?`, async () => {
+        try {
+          await api(`/api/admin/classes/${b.dataset.id}`, { method: "DELETE" });
+          toast("Class deleted", "success");
+          await loadAll();
+          render();
+        } catch (err) {
+          toast(err.message, "danger");
+        }
+      });
+    });
+    el.querySelectorAll(".del-sec-btn").forEach((b) => {
+      b.onclick = () => confirmAction("Delete Section?", `Delete section ${b.dataset.code}?`, async () => {
+        try {
+          await api(`/api/admin/sections/${b.dataset.id}`, { method: "DELETE" });
+          toast("Section deleted", "success");
+          await loadAll();
+          render();
+        } catch (err) {
+          toast(err.message, "danger");
+        }
       });
     });
     el.querySelectorAll(".del-assign-btn").forEach((b) => {
       b.onclick = () => confirmAction("Remove Assignment?", "Remove this teacher subject assignment?", async () => {
-        await api(`/api/admin/assignments/${b.dataset.id}`, { method: "DELETE" });
-        toast("Assignment removed", "success");
-        await loadAll();
-        render();
+        try {
+          await api(`/api/admin/assignments/${b.dataset.id}`, { method: "DELETE" });
+          toast("Assignment removed", "success");
+          await loadAll();
+          render();
+        } catch (err) {
+          toast(err.message, "danger");
+        }
       });
     });
   }
