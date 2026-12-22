@@ -730,7 +730,6 @@ export async function renderTeacherView(container, user, options = {}) {
       body.querySelectorAll("input,textarea").forEach((inp) => (inp.oninput = sync1));
     } else if (state.wizardStep === 2) {
       const savedAiKey = localStorage.getItem("classrecap_ai_key") || localStorage.getItem("cr_ai_custom_key") || "";
-      const savedAiProv = localStorage.getItem("classrecap_ai_provider") || localStorage.getItem("cr_ai_provider") || "auto";
       body.innerHTML = `
         <div class="split-2" style="margin-bottom:1rem;">
           <form id="mat-upload-form" class="card" style="padding:0.95rem;background:var(--bg-subtle);">
@@ -771,8 +770,8 @@ export async function renderTeacherView(container, user, options = {}) {
 
         <div class="card" style="padding:0.95rem;background:var(--bg-subtle);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.7rem;">
-            <h4 style="margin:0;">2. Smart Assessment AI (Gemini 2.5 / ChatGPT / Groq / Bloom's Analyzer)</h4>
-            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="badge badge-sky" style="text-decoration:none;">Get Free Gemini Key ↗</a>
+            <h4 style="margin:0;">2. Smart Assessment AI</h4>
+            <span class="badge badge-sky">Conceptual &amp; Document-Grounded</span>
           </div>
           <div class="form-grid">
             <div class="field"><label>Questions</label><input id="ai-cnt" type="number" min="1" max="30" value="${w.aiCount}" /></div>
@@ -793,17 +792,9 @@ export async function renderTeacherView(container, user, options = {}) {
                 <label class="checkbox-row" style="flex:1;"><input type="checkbox" id="ai-tf" ${w.aiTf ? "checked" : ""} /> T/F</label>
               </div>
             </div>
-            <div class="field"><label>AI Engine</label>
-              <select id="ai-provider">
-                <option value="auto" ${savedAiProv === "auto" ? "selected" : ""}>Auto (Online AI / Gemini / OpenAI)</option>
-                <option value="gemini" ${savedAiProv === "gemini" ? "selected" : ""}>Google Gemini API</option>
-                <option value="openai" ${savedAiProv === "openai" ? "selected" : ""}>OpenAI (ChatGPT) API</option>
-                <option value="groq" ${savedAiProv === "groq" ? "selected" : ""}>Groq Llama API</option>
-              </select>
-            </div>
             <div class="field" style="grid-column:1/-1;">
-              <label>Gemini / OpenAI / Groq API Key (Optional — <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get Free Gemini Key</a>)</label>
-              <input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="AIza... (Gemini) or sk-... (OpenAI) or gsk_... (Groq)" />
+              <label>Assessment AI API Key (Optional — Claude or OpenRouter)</label>
+              <input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="sk-ant-... or sk-or-..." />
             </div>
           </div>
           <div style="display:flex;gap:0.6rem;margin-top:0.9rem;flex-wrap:wrap;">
@@ -866,9 +857,7 @@ export async function renderTeacherView(container, user, options = {}) {
         w.aiMcq = body.querySelector("#ai-mcq").checked;
         w.aiTf = body.querySelector("#ai-tf").checked;
         w.rawNotes = body.querySelector("#ai-notes").value;
-        const aiProv = body.querySelector("#ai-provider").value;
         const aiKey = body.querySelector("#ai-key").value.trim();
-        localStorage.setItem("classrecap_ai_provider", aiProv);
         if (aiKey) localStorage.setItem("classrecap_ai_key", aiKey);
 
         if (!w.selectedMaterialIds.length && !w.rawNotes.trim()) {
@@ -891,7 +880,7 @@ export async function renderTeacherView(container, user, options = {}) {
               question_types: qtypes.length ? qtypes : ["mcq"],
               marks_per_question: w.aiMarks,
               per_question_seconds: w.aiPerQSec,
-              ai_provider: aiProv,
+              ai_provider: "auto",
               api_key: aiKey || null,
             }),
           });

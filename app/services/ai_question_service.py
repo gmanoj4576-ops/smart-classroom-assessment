@@ -1,16 +1,13 @@
 """
-Smart Assessment AI Engine (v2).
-Replaces legacy regex/fallback tools with a structured Assessment AI pipeline:
-1. Primary Online AI (when GEMINI_API_KEY, OPENAI_API_KEY, or GROQ_API_KEY is set
-   in server env or passed by the teacher):
-   - Google Gemini 2.5 Flash with strict JSON schema (`responseMimeType: application/json`)
-   - OpenAI gpt-4o-mini with JSON mode (`response_format: json_object`)
-   - Groq llama-3.3-70b-versatile with JSON mode
-2. Built-in Bloom's-Taxonomy Document Analyzer (offline / zero-key mode):
-   - Scores and extracts core concepts, definitions, mechanisms, and principles
-     directly from the uploaded document (PPTX, PDF, DOCX, XLSX, CSV, TXT).
-   - Generates non-repeating, Bloom's-aligned MCQ & True/False questions with
-     domain-grounded distractors (zero generic filler).
+Dedicated Assessment AI Engine.
+1. Online Assessment AI API (via ASSESSMENT_AI_KEY / ANTHROPIC_API_KEY / OPENROUTER_API_KEY
+   or a teacher-provided key):
+   - Anthropic Claude (`sk-ant-...`) via Messages API (`claude-3-5-sonnet-latest` / `claude-3-5-haiku-latest`)
+   - OpenRouter (`sk-or-...` or any Assessment AI key) via Chat Completions API
+2. Built-in Assessment AI Core (`assessment_ai_core`):
+   - Extracts core concepts, definitions, mechanisms, and principles directly from
+     the uploaded document (PPTX, PDF, DOCX, XLSX, CSV, TXT) and builds non-repeating
+     MCQ & True/False questions with domain-grounded distractors.
 """
 
 import json
@@ -166,7 +163,7 @@ def _parse_json_questions(raw_text: str) -> list:
     return []
 
 
-def _call_online_assessment_ai(
+def _call_assessment_ai_api(
     source_text: str,
     topic: str,
     num_questions: int,
@@ -174,93 +171,69 @@ def _call_online_assessment_ai(
     question_types: List[str],
     marks_per_question: float,
     per_question_seconds: int,
-    ai_provider: str = "auto",
     api_key: Optional[str] = None,
 ) -> Tuple[str, List[Dict[str, Any]]]:
     prompt = _build_assessment_prompt(source_text, topic, num_questions, difficulty, question_types, marks_per_question)
-    custom_key = (api_key or "").strip()
-
-    gemini_key = (
-        custom_key
-        if (ai_provider == "gemini" or (ai_provider == "auto" and custom_key.startswith("AIza")))
-        else os.environ.get("GEMINI_API_KEY", "").strip()
+    active_key = (
+        (api_key or "").strip()
+        or os.environ.get("ASSESSMENT_AI_KEY", "").strip()
+        or os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        or os.environ.get("OPENROUTER_API_KEY", "").strip()
     )
-    if gemini_key and ai_provider in ("auto", "gemini"):
-        for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
-            try:
-                resp = httpx.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}",
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {
-                            "responseMimeType": "application/json",
-                            "temperature": 0.35,
-                        },
-                    },
-                    timeout=8.5,
-                )
-                if resp.is_success:
-                    txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-                    items = _parse_json_questions(txt)
-                    parsed = _normalize_items(items, num_questions, topic, marks_per_question, per_question_seconds)
-                    if parsed:
-                        return f"gemini ({model})", parsed
-            except Exception:
-                continue
+    if not active_key:
+        return "", []
 
-    openai_key = (
-        custom_key
-        if (ai_provider == "openai" or (ai_provider == "auto" and custom_key.startswith("sk-")))
-        else os.environ.get("OPENAI_API_KEY", "").strip()
-    )
-    if openai_key and ai_provider in ("auto", "openai"):
+    # 1) Anthropic Claude API (sk-ant-...)
+    if active_key.startswith("sk-ant-"):
         try:
             resp = httpx.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {openai_key}"},
+                "https://api.anthropic.com/v1/messages",
+                headers={
+                    "x-api-key": active_key,
+                    "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                },
                 json={
-                    "model": "gpt-4o-mini",
-                    "response_format": {"type": "json_object"},
+                    "model": os.environ.get("ASSESSMENT_AI_MODEL", "claude-3-5-haiku-latest"),
+                    "max_tokens": 2048,
                     "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.35,
                 },
                 timeout=8.5,
             )
             if resp.is_success:
-                txt = resp.json()["choices"][0]["message"]["content"]
+                txt = resp.json()["content"][0]["text"]
                 items = _parse_json_questions(txt)
                 parsed = _normalize_items(items, num_questions, topic, marks_per_question, per_question_seconds)
                 if parsed:
-                    return "openai (gpt-4o-mini)", parsed
+                    return "claude_assessment_ai", parsed
         except Exception:
             pass
 
-    groq_key = (
-        custom_key
-        if (ai_provider == "groq" or (ai_provider == "auto" and custom_key.startswith("gsk_")))
-        else os.environ.get("GROQ_API_KEY", "").strip()
-    )
-    if groq_key and ai_provider in ("auto", "groq"):
-        try:
-            resp = httpx.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {groq_key}"},
-                json={
-                    "model": "llama-3.3-70b-versatile",
-                    "response_format": {"type": "json_object"},
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.35,
-                },
-                timeout=8.5,
-            )
-            if resp.is_success:
-                txt = resp.json()["choices"][0]["message"]["content"]
-                items = _parse_json_questions(txt)
-                parsed = _normalize_items(items, num_questions, topic, marks_per_question, per_question_seconds)
-                if parsed:
-                    return "groq (llama-3.3-70b)", parsed
-        except Exception:
-            pass
+    # 2) OpenRouter / Dedicated Assessment AI API
+    try:
+        model = os.environ.get("ASSESSMENT_AI_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
+        api_url = os.environ.get("ASSESSMENT_AI_URL", "https://openrouter.ai/api/v1/chat/completions")
+        resp = httpx.post(
+            api_url,
+            headers={
+                "Authorization": f"Bearer {active_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.35,
+            },
+            timeout=8.5,
+        )
+        if resp.is_success:
+            txt = resp.json()["choices"][0]["message"]["content"]
+            items = _parse_json_questions(txt)
+            parsed = _normalize_items(items, num_questions, topic, marks_per_question, per_question_seconds)
+            if parsed:
+                return "assessment_ai_api", parsed
+    except Exception:
+        pass
 
     return "", []
 
@@ -379,8 +352,8 @@ def generate_questions_from_material(
     if not qtypes:
         qtypes = ["mcq", "true_false"]
 
-    engine, llm_qs = _call_online_assessment_ai(
-        source_text, topic, num_questions, difficulty, qtypes, marks_per_question, per_question_seconds, ai_provider, api_key
+    engine, llm_qs = _call_assessment_ai_api(
+        source_text, topic, num_questions, difficulty, qtypes, marks_per_question, per_question_seconds, api_key
     )
     if llm_qs:
         return {"engine": engine, "questions": llm_qs}
@@ -515,4 +488,4 @@ def generate_questions_from_material(
             "ai_grounded": True,
         })
 
-    return {"engine": "blooms_assessment_analyzer", "questions": generated}
+    return {"engine": "assessment_ai_core", "questions": generated}

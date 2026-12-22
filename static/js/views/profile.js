@@ -300,7 +300,6 @@ export async function renderProfileView(container, initialUser, { onBack, onUser
       const savePrefBtn = document.getElementById("prof-save-tprefs");
       if (savePrefBtn) {
         savePrefBtn.onclick = () => {
-          localStorage.setItem("cr_ai_provider", document.getElementById("tp-ai-prov").value);
           localStorage.setItem("cr_ai_custom_key", document.getElementById("tp-ai-key").value.trim());
           localStorage.setItem("cr_default_duration", document.getElementById("tp-dur").value);
           localStorage.setItem("cr_default_fullscreen", document.getElementById("tp-fs").checked ? "1" : "0");
@@ -385,16 +384,8 @@ function renderRolePowerPanel(role, stats, prefs) {
       </div>
       <div style="display:flex;flex-direction:column;gap:0.7rem;">
         <div class="field">
-          <label>Preferred AI Provider</label>
-          <select id="tp-ai-prov">
-            <option value="auto" ${prefs.aiProvider === "auto" ? "selected" : ""}>Auto (Gemini → OpenAI → Local)</option>
-            <option value="gemini" ${prefs.aiProvider === "gemini" ? "selected" : ""}>Google Gemini</option>
-            <option value="openai" ${prefs.aiProvider === "openai" ? "selected" : ""}>OpenAI</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Optional Personal AI API Key (stored in browser only)</label>
-          <input type="password" id="tp-ai-key" value="${esc(prefs.aiCustomKey)}" placeholder="Optional..." />
+          <label>Assessment AI API Key (Optional — Claude or OpenRouter, stored in browser only)</label>
+          <input type="password" id="tp-ai-key" value="${esc(prefs.aiCustomKey)}" placeholder="sk-ant-... or sk-or-..." />
         </div>
         <div class="field">
           <label>Default Assessment Duration (minutes)</label>
