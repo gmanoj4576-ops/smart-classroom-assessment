@@ -101,6 +101,25 @@ SEMANTIC_SWAPS: List[Tuple[str, str]] = [
     ("slower", "faster"),
     ("before", "after"),
     ("after", "before"),
+    ("uniquely", "partially"),
+    ("partially", "uniquely"),
+    ("cannot be null", "allows null values"),
+    ("allows null values", "cannot be null"),
+    ("eliminates", "duplicates"),
+    ("enforces", "relaxes"),
+    ("prevents", "permits"),
+    ("permits", "prevents"),
+    ("converts", "separates"),
+    ("absorbs", "reflects"),
+    ("reflects", "absorbs"),
+    ("maintains", "discards"),
+    ("ensures", "bypasses"),
+    ("single", "multiple"),
+    ("multiple", "single"),
+    ("all", "only selected"),
+    ("every", "only duplicate"),
+    ("direct", "indirect"),
+    ("indirect", "direct"),
 ]
 
 TRUE_FALSE_MUTATIONS: List[Tuple[str, str]] = [
@@ -223,6 +242,21 @@ def _semantic_variants(phrase: str) -> List[str]:
     return variants
 
 
+def _cross_term_variants(phrase: str, terms: List[str]) -> List[str]:
+    """Creates confusing domain-related distractors by swapping a term in the phrase with another term from the document."""
+    variants: List[str] = []
+    clean_terms = [t.strip() for t in terms if len(t.strip()) >= 3]
+    for src_t in clean_terms:
+        if re.search(rf"\b{re.escape(src_t)}\b", phrase, flags=re.IGNORECASE):
+            for repl_t in clean_terms:
+                if repl_t.lower() == src_t.lower():
+                    continue
+                swapped = re.sub(rf"\b{re.escape(src_t)}\b", repl_t, phrase, count=1, flags=re.IGNORECASE)
+                if swapped.lower() != phrase.lower():
+                    variants.append(swapped[0].upper() + swapped[1:])
+    return variants
+
+
 def _mutate_sentence_to_false(sentence: str) -> Optional[str]:
     padded = f" {sentence.rstrip('.!?')} "
     for orig, repl in TRUE_FALSE_MUTATIONS:
@@ -251,6 +285,7 @@ def _try_external_llm(
         f"- Every question MUST be directly relevant to the topics/concepts in the uploaded material (never invent unrelated subjects).\n"
         f"- Test conceptual understanding, reasoning, applications, or comparisons—not just trivial word matching.\n"
         f"- NEVER write phrases like 'From the uploaded document', 'According to the material', or 'In the provided text'. Write direct standalone exam questions.\n"
+        f"- For MCQ, craft 4 closely related, confusing, plausible conceptual options (especially making the 4th option a subtle misconception). NEVER use 'None of the above' or 'All of the above'.\n"
         f"- Allowed question_type values: {', '.join(question_types)} ('mcq' or 'true_false').\n"
         f"- Difficulty: {difficulty}. Marks per question: {marks_per_question}.\n"
         f"{f'- Focus topic: {topic}.' if topic else ''}\n"
@@ -398,6 +433,12 @@ def generate_questions_from_material(
         if fs:
             false_statements.append(fs)
 
+    # Extract notable multi-word or capitalized technical terms from the whole document for cross-term distractors
+    extra_terms = re.findall(r"\b[A-Z][a-zA-Z0-9\-]{2,}(?:\s+[A-Z][a-zA-Z0-9\-]{2,})?\b", source_text)
+    for t in extra_terms:
+        if t.lower() not in {x.lower() for x in doc_terms} and len(t) >= 4:
+            doc_terms.append(t)
+
     diff_cycle = ["easy", "medium", "hard"] if difficulty == "mixed" else [difficulty]
     rng = random.Random()
     generated: List[Dict[str, Any]] = []
@@ -407,10 +448,14 @@ def generate_questions_from_material(
         chosen: List[str] = []
         seen = {correct.strip().lower()}
         sem_vars = _semantic_variants(correct)
-        candidates = sem_vars + [p for p in pool if p.strip().lower() not in seen]
+        cross_vars = _cross_term_variants(correct, doc_terms)
+        mut_var = _mutate_sentence_to_false(correct)
+        candidates = sem_vars + cross_vars + ([mut_var] if mut_var else []) + [p for p in pool if p.strip().lower() not in seen]
         for item in candidates + fallbacks:
+            if not item:
+                continue
             low = item.strip().lower()
-            if low not in seen and len(item.strip()) >= 4:
+            if low not in seen and len(item.strip()) >= 6:
                 seen.add(low)
                 chosen.append(item.strip())
             if len(chosen) == 3:
@@ -433,42 +478,45 @@ def generate_questions_from_material(
             if dp:
                 subj, correct_pred = dp
                 subj_fmt = _format_subject(subj)
+                other_term = next((t for t in doc_terms if t.lower() != subj.lower()), topic.strip() or "the core mechanism")
                 prompt = f"Which of the following best describes {subj_fmt}?"
                 pool = [p[2] for p in def_pairs if p[2].lower() != correct_pred.lower()]
                 if len(pool) < 3:
                     pool += [a[3] for a in act_pairs if a[3].lower() != correct_pred.lower()]
                 fallbacks = [
-                    f"A property unrelated to {subj_fmt}",
-                    f"The opposite behavior of {subj_fmt}",
-                    "None of the listed options",
+                    f"A process that relies exclusively on {other_term} instead of {subj_fmt}",
+                    f"An optional stage that operates independently of {other_term} and {subj_fmt}",
+                    f"A secondary rule that overrides {other_term} only after {subj_fmt} completes",
                 ]
                 distractors = pick_distractors(correct_pred, pool, fallbacks)
                 correct_opt = correct_pred
             elif ap:
                 subj, verb_base, correct_obj = ap
                 subj_fmt = _format_subject(subj)
+                other_term = next((t for t in doc_terms if t.lower() != subj.lower()), topic.strip() or "the primary component")
                 prompt = f"What does {subj_fmt} {verb_base}?"
                 pool = [a[3] for a in act_pairs if a[3].lower() != correct_obj.lower()]
                 if len(pool) < 3:
                     pool += [p[2] for p in def_pairs if p[2].lower() != correct_obj.lower()]
                 fallbacks = [
-                    f"An unrelated action outside {subj_fmt}",
-                    f"A conflicting operation that bypasses {subj_fmt}",
-                    "None of the listed options",
+                    f"Synchronizing {other_term} only after bypassing {subj_fmt}",
+                    f"Replacing {other_term} with an unverified intermediate state",
+                    f"Deferring {other_term} until {subj_fmt} terminates",
                 ]
                 distractors = pick_distractors(correct_obj, pool, fallbacks)
                 correct_opt = correct_obj
             else:
                 focus = topic.strip() or (doc_terms[0] if doc_terms else "this concept")
+                other_term = next((t for t in doc_terms if t.lower() != focus.lower()), "supporting components")
                 prompt = f"Which statement about {focus} is accurate?"
                 correct_opt = sent
                 other_false = [fs for fs in false_statements if fs.lower() != sent.lower()]
                 if not other_false:
-                    other_false = [_mutate_sentence_to_false(sent) or f"Not true: {sent}"]
+                    other_false = [_mutate_sentence_to_false(sent) or f"{focus} operates independently of {other_term}."]
                 fallbacks = [
-                    "The exact opposite of this principle holds in all cases.",
-                    f"{focus} has no measurable effect on the outcome.",
-                    "None of the listed statements is accurate.",
+                    f"{focus} only activates when {other_term} is completely disabled.",
+                    f"{focus} reverses the role of {other_term} during standard execution.",
+                    f"{focus} requires {other_term} to be duplicated before any step runs.",
                 ]
                 distractors = pick_distractors(correct_opt, other_false, fallbacks)
 

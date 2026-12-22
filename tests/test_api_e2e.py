@@ -801,6 +801,13 @@ class TestInstitutionalPlatformE2E(unittest.TestCase):
             "normalization" in combined_prompts or "primary key" in combined_prompts or "foreign key" in combined_prompts or "database" in combined_prompts,
             f"Expected DBMS questions grounded in uploaded sheet, got: {combined_prompts}",
         )
+        for q in qs:
+            if q["question_type"] == "mcq":
+                self.assertEqual(len(q["options"]), 4)
+                self.assertEqual(len({o.lower() for o in q["options"]}), 4)
+                for opt in q["options"]:
+                    self.assertNotIn("none of the", opt.lower())
+                    self.assertNotIn("unrelated", opt.lower())
 
         # Ensure unrelated subject (Biology mentioning "process") NEVER triggers OS/Thread questions
         bio_gen = self.client.post(
