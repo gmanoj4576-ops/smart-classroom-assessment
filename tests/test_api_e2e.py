@@ -796,6 +796,29 @@ class TestInstitutionalPlatformE2E(unittest.TestCase):
         self.assertEqual(gen.status_code, 200, gen.text)
         qs = gen.json()["questions"]
         self.assertEqual(len(qs), 3)
+        combined_prompts = " ".join(q["prompt"].lower() for q in qs)
+        self.assertTrue(
+            "normalization" in combined_prompts or "primary key" in combined_prompts or "foreign key" in combined_prompts or "database" in combined_prompts,
+            f"Expected DBMS questions grounded in uploaded sheet, got: {combined_prompts}",
+        )
+
+        # Ensure unrelated subject (Biology mentioning "process") NEVER triggers OS/Thread questions
+        bio_gen = self.client.post(
+            "/api/teacher/ai/generate-questions",
+            headers=self._auth(t_tok),
+            json={
+                "raw_notes": "Photosynthesis is the process by which green plants convert sunlight into chemical energy. Chlorophyll absorbs light energy in chloroplasts.",
+                "topic": "Photosynthesis",
+                "num_questions": 2,
+                "difficulty": "medium",
+                "question_types": ["mcq", "true_false"],
+            },
+        )
+        self.assertEqual(bio_gen.status_code, 200, bio_gen.text)
+        bio_prompts = " ".join(q["prompt"].lower() for q in bio_gen.json()["questions"])
+        self.assertNotIn("thread", bio_prompts)
+        self.assertNotIn("os kernel", bio_prompts)
+        self.assertTrue("photosynthesis" in bio_prompts or "chlorophyll" in bio_prompts, bio_prompts)
 
 
 if __name__ == "__main__":
