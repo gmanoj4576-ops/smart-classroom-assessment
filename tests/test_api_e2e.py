@@ -797,6 +797,7 @@ class TestInstitutionalPlatformE2E(unittest.TestCase):
         self.assertEqual(gen.status_code, 200, gen.text)
         qs = gen.json()["questions"]
         self.assertEqual(len(qs), 3)
+        self.assertEqual(len({q["prompt"].lower() for q in qs}), len(qs), "Duplicate question prompts generated!")
         combined_prompts = " ".join(q["prompt"].lower() for q in qs)
         self.assertTrue(
             "normalization" in combined_prompts or "primary key" in combined_prompts or "foreign key" in combined_prompts or "database" in combined_prompts,

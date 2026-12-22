@@ -156,13 +156,13 @@ def _format_subject(subj: str) -> str:
 
 
 def _is_clean_english_sentence(s: str) -> bool:
-    if len(s) < 24 or len(s) > 280:
+    if len(s) < 14 or len(s) > 280:
         return False
     words = s.split()
-    if len(words) < 4 or len(words) > 50:
+    if len(words) < 3 or len(words) > 50:
         return False
     alpha_words = [w for w in words if re.search(r"[A-Za-z]{2,}", w)]
-    if len(alpha_words) < 4:
+    if len(alpha_words) < 2:
         return False
     weird_chars = sum(1 for ch in s if not (ch.isalnum() or ch in " .,;:?!'\"()-/+*%=<>"))
     if weird_chars > 3:
@@ -515,108 +515,203 @@ def generate_questions_from_material(
                 break
         return chosen
 
-    idx = 0
-    max_iters = max(num_questions * 3, len(sentences) * 2, 10)
-    while len(generated) < num_questions and idx < max_iters:
-        sent = sentences[idx % len(sentences)]
-        qtype = qtypes[len(generated) % len(qtypes)]
-        q_diff = diff_cycle[len(generated) % len(diff_cycle)]
-        q_topic = topic.strip() or (doc_terms[idx % len(doc_terms)] if doc_terms else "Course Concept")
-        idx += 1
+    def_stems = [
+        "Which of the following best explains {s}?",
+        "What is the primary role of {s}?",
+        "Which statement accurately characterizes {s}?",
+        "How is {s} best defined?",
+    ]
+    act_stems = [
+        "In practice, what does {s} {v}?",
+        "Which outcome or action does {s} {v}?",
+        "What is the key function when {s} {v}s?",
+    ]
 
-        if qtype == "mcq":
-            dp = _extract_definition_pair(sent)
-            ap = _extract_action_pair(sent)
+    # Build a pool of distinct candidate question specs so we never repeat the same question
+    candidates_specs: List[Dict[str, Any]] = []
+    for s_idx, sent in enumerate(sentences):
+        dp = _extract_definition_pair(sent)
+        ap = _extract_action_pair(sent)
+        q_topic = topic.strip() or (doc_terms[s_idx % len(doc_terms)] if doc_terms else "Course Concept")
 
-            if dp:
-                subj, correct_pred = dp
-                subj_fmt = _format_subject(subj)
-                other_term = next((t for t in doc_terms if t.lower() != subj.lower()), topic.strip() or "the core mechanism")
-                prompt = f"Which of the following best describes {subj_fmt}?"
-                pool = [p[2] for p in def_pairs if p[2].lower() != correct_pred.lower()]
-                if len(pool) < 3:
-                    pool += [a[3] for a in act_pairs if a[3].lower() != correct_pred.lower()]
-                fallbacks = [
-                    f"A process that relies exclusively on {other_term} instead of {subj_fmt}",
-                    f"An optional stage that operates independently of {other_term} and {subj_fmt}",
-                    f"A secondary rule that overrides {other_term} only after {subj_fmt} completes",
-                ]
-                distractors = pick_distractors(correct_pred, pool, fallbacks)
-                correct_opt = correct_pred
-            elif ap:
-                subj, verb_base, correct_obj = ap
-                subj_fmt = _format_subject(subj)
-                other_term = next((t for t in doc_terms if t.lower() != subj.lower()), topic.strip() or "the primary component")
-                prompt = f"What does {subj_fmt} {verb_base}?"
-                pool = [a[3] for a in act_pairs if a[3].lower() != correct_obj.lower()]
-                if len(pool) < 3:
-                    pool += [p[2] for p in def_pairs if p[2].lower() != correct_obj.lower()]
-                fallbacks = [
-                    f"Synchronizing {other_term} only after bypassing {subj_fmt}",
-                    f"Replacing {other_term} with an unverified intermediate state",
-                    f"Deferring {other_term} until {subj_fmt} terminates",
-                ]
-                distractors = pick_distractors(correct_obj, pool, fallbacks)
-                correct_opt = correct_obj
-            else:
-                focus = topic.strip() or (doc_terms[0] if doc_terms else "this concept")
-                other_term = next((t for t in doc_terms if t.lower() != focus.lower()), "supporting components")
-                prompt = f"Which statement about {focus} is accurate?"
-                correct_opt = sent
-                other_false = [fs for fs in false_statements if fs.lower() != sent.lower()]
-                if not other_false:
-                    other_false = [_mutate_sentence_to_false(sent) or f"{focus} operates independently of {other_term}."]
-                fallbacks = [
-                    f"{focus} only activates when {other_term} is completely disabled.",
-                    f"{focus} reverses the role of {other_term} during standard execution.",
-                    f"{focus} requires {other_term} to be duplicated before any step runs.",
-                ]
-                distractors = pick_distractors(correct_opt, other_false, fallbacks)
-
-            if prompt.lower() in seen_prompts and idx < len(sentences):
-                continue
-            seen_prompts.add(prompt.lower())
-            options = [correct_opt] + distractors[:3]
-            rng.shuffle(options)
-            generated.append({
-                "order_index": len(generated),
+        if dp:
+            subj, correct_pred = dp
+            subj_fmt = _format_subject(subj)
+            other_term = next((t for t in doc_terms if t.lower() != subj.lower()), topic.strip() or "the core mechanism")
+            stem = def_stems[s_idx % len(def_stems)].format(s=subj_fmt)
+            pool = [p[2] for p in def_pairs if p[2].lower() != correct_pred.lower()] + [a[3] for a in act_pairs if a[3].lower() != correct_pred.lower()]
+            fallbacks = [
+                f"A process that relies exclusively on {other_term} instead of {subj_fmt}",
+                f"An optional stage that operates independently of {other_term} and {subj_fmt}",
+                f"A secondary rule that overrides {other_term} only after {subj_fmt} completes",
+            ]
+            candidates_specs.append({
                 "question_type": "mcq",
-                "difficulty": q_diff,
                 "topic": q_topic,
-                "per_question_seconds": per_question_seconds,
-                "prompt": prompt,
-                "options": options,
-                "correct_answer": correct_opt,
+                "prompt": stem,
+                "correct_opt": correct_pred,
+                "distractors": pick_distractors(correct_pred, pool, fallbacks),
                 "explanation": sent,
-                "marks": marks_per_question,
-                "ai_grounded": True,
+            })
+            # Also create a reverse Cloze / Term-Identification MCQ
+            term_pool = [t for t in doc_terms if t.lower() != subj.lower()]
+            cloze_fallbacks = [f"{subj} Controller", f"Dynamic {subj}", f"Inverse {subj}"]
+            candidates_specs.append({
+                "question_type": "mcq",
+                "topic": q_topic,
+                "prompt": f"Which concept or term corresponds to: \"{correct_pred}\"?",
+                "correct_opt": subj,
+                "distractors": pick_distractors(subj, term_pool, cloze_fallbacks),
+                "explanation": sent,
+            })
+        elif ap:
+            subj, verb_base, correct_obj = ap
+            subj_fmt = _format_subject(subj)
+            other_term = next((t for t in doc_terms if t.lower() != subj.lower()), topic.strip() or "the primary component")
+            stem = act_stems[s_idx % len(act_stems)].format(s=subj_fmt, v=verb_base)
+            pool = [a[3] for a in act_pairs if a[3].lower() != correct_obj.lower()] + [p[2] for p in def_pairs if p[2].lower() != correct_obj.lower()]
+            fallbacks = [
+                f"Synchronizing {other_term} only after bypassing {subj_fmt}",
+                f"Replacing {other_term} with an unverified intermediate state",
+                f"Deferring {other_term} until {subj_fmt} terminates",
+            ]
+            candidates_specs.append({
+                "question_type": "mcq",
+                "topic": q_topic,
+                "prompt": stem,
+                "correct_opt": correct_obj,
+                "distractors": pick_distractors(correct_obj, pool, fallbacks),
+                "explanation": sent,
+            })
+            # Reverse agent MCQ
+            term_pool = [t for t in doc_terms if t.lower() != subj.lower()]
+            rev_fallbacks = [f"{subj} Buffer", f"Auxiliary {subj}", f"Static {subj}"]
+            candidates_specs.append({
+                "question_type": "mcq",
+                "topic": q_topic,
+                "prompt": f"Which mechanism or component is responsible when {correct_obj[0].lower() + correct_obj[1:]}?",
+                "correct_opt": subj,
+                "distractors": pick_distractors(subj, term_pool, rev_fallbacks),
+                "explanation": sent,
             })
         else:
-            mutated = _mutate_sentence_to_false(sent)
-            if len(generated) % 2 == 1 and mutated:
-                stmt = mutated
-                ans = "False"
-                exp = f"False — {sent}"
-            else:
-                stmt = sent
-                ans = "True"
-                exp = f"True — {sent}"
-            prompt = f"True or False: {stmt}"
-            if prompt.lower() in seen_prompts and idx < len(sentences):
-                continue
-            seen_prompts.add(prompt.lower())
-            generated.append({
-                "order_index": len(generated),
-                "question_type": "true_false",
-                "difficulty": q_diff,
+            focus = doc_terms[s_idx % len(doc_terms)] if doc_terms else (topic.strip() or "this concept")
+            other_term = next((t for t in doc_terms if t.lower() != focus.lower()), "supporting components")
+            other_false = [fs for fs in false_statements if fs.lower() != sent.lower()]
+            if not other_false:
+                other_false = [_mutate_sentence_to_false(sent) or f"{focus} operates independently of {other_term}."]
+            fallbacks = [
+                f"{focus} only activates when {other_term} is completely disabled.",
+                f"{focus} reverses the role of {other_term} during standard execution.",
+                f"{focus} requires {other_term} to be duplicated before any step runs.",
+            ]
+            candidates_specs.append({
+                "question_type": "mcq",
                 "topic": q_topic,
-                "per_question_seconds": per_question_seconds,
-                "prompt": prompt,
-                "options": ["True", "False"],
-                "correct_answer": ans,
-                "explanation": exp,
-                "marks": marks_per_question,
-                "ai_grounded": True,
+                "prompt": f"Which statement regarding {focus} is accurate?",
+                "correct_opt": sent,
+                "distractors": pick_distractors(sent, other_false, fallbacks),
+                "explanation": sent,
             })
+            # Also add a secondary 'NOT accurate' MCQ for rich variety
+            neg_stmt = _mutate_sentence_to_false(sent) or f"{focus} operates without {other_term}."
+            other_true = [s2 for s2 in sentences if s2.lower() != sent.lower()]
+            neg_fallbacks = [
+                f"{focus} is directly supported by {other_term}.",
+                f"{focus} maintains consistency across {other_term}.",
+                f"{focus} is a core concept in this subject.",
+            ]
+            candidates_specs.append({
+                "question_type": "mcq",
+                "topic": q_topic,
+                "prompt": f"Which of the following claims about {focus} is INCORRECT?",
+                "correct_opt": neg_stmt,
+                "distractors": pick_distractors(neg_stmt, other_true, neg_fallbacks),
+                "explanation": f"Incorrect claim: {neg_stmt} In reality: {sent}",
+            })
+
+        # Add True/False variant(s) for every sentence
+        mutated = _mutate_sentence_to_false(sent)
+        if s_idx % 2 == 1 and mutated:
+            candidates_specs.append({
+                "question_type": "true_false",
+                "topic": q_topic,
+                "prompt": f"True or False: {mutated}",
+                "correct_opt": "False",
+                "options_override": ["True", "False"],
+                "explanation": f"False — {sent}",
+            })
+            candidates_specs.append({
+                "question_type": "true_false",
+                "topic": q_topic,
+                "prompt": f"True or False: {sent}",
+                "correct_opt": "True",
+                "options_override": ["True", "False"],
+                "explanation": f"True — {sent}",
+            })
+        else:
+            candidates_specs.append({
+                "question_type": "true_false",
+                "topic": q_topic,
+                "prompt": f"True or False: {sent}",
+                "correct_opt": "True",
+                "options_override": ["True", "False"],
+                "explanation": f"True — {sent}",
+            })
+            if mutated:
+                candidates_specs.append({
+                    "question_type": "true_false",
+                    "topic": q_topic,
+                    "prompt": f"True or False: {mutated}",
+                    "correct_opt": "False",
+                    "options_override": ["True", "False"],
+                    "explanation": f"False — {sent}",
+                })
+
+    # Interleave requested question types without ever repeating the same prompt
+    mcq_pool = [c for c in candidates_specs if c["question_type"] == "mcq"]
+    tf_pool = [c for c in candidates_specs if c["question_type"] == "true_false"]
+    m_i, t_i = 0, 0
+    for slot in range(num_questions * 2):
+        if len(generated) >= num_questions:
+            break
+        want_type = qtypes[len(generated) % len(qtypes)]
+        picked = None
+        if want_type == "mcq" and m_i < len(mcq_pool):
+            picked = mcq_pool[m_i]
+            m_i += 1
+        elif want_type == "true_false" and t_i < len(tf_pool):
+            picked = tf_pool[t_i]
+            t_i += 1
+        elif m_i < len(mcq_pool):
+            picked = mcq_pool[m_i]
+            m_i += 1
+        elif t_i < len(tf_pool):
+            picked = tf_pool[t_i]
+            t_i += 1
+        if not picked:
+            break
+        if picked["prompt"].lower() in seen_prompts:
+            continue
+        seen_prompts.add(picked["prompt"].lower())
+        q_diff = diff_cycle[len(generated) % len(diff_cycle)]
+        if picked["question_type"] == "mcq":
+            opts = [picked["correct_opt"]] + picked["distractors"][:3]
+            rng.shuffle(opts)
+        else:
+            opts = ["True", "False"]
+        generated.append({
+            "order_index": len(generated),
+            "question_type": picked["question_type"],
+            "difficulty": q_diff,
+            "topic": picked["topic"],
+            "per_question_seconds": per_question_seconds,
+            "prompt": picked["prompt"],
+            "options": opts,
+            "correct_answer": picked["correct_opt"],
+            "explanation": picked["explanation"],
+            "marks": marks_per_question,
+            "ai_grounded": True,
+        })
 
     return {"engine": "document_grounded_nlp", "questions": generated}
