@@ -770,7 +770,10 @@ export async function renderTeacherView(container, user, options = {}) {
         }
 
         <div class="card" style="padding:0.95rem;background:var(--bg-subtle);">
-          <h4 style="margin:0 0 0.7rem;">2. Generate Conceptual Questions from Selected Material</h4>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.7rem;">
+            <h4 style="margin:0;">2. Smart Assessment AI (Gemini 2.5 / ChatGPT / Groq / Bloom's Analyzer)</h4>
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="badge badge-sky" style="text-decoration:none;">Get Free Gemini Key ↗</a>
+          </div>
           <div class="form-grid">
             <div class="field"><label>Questions</label><input id="ai-cnt" type="number" min="1" max="30" value="${w.aiCount}" /></div>
             <div class="field"><label>Difficulty</label>
