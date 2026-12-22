@@ -300,24 +300,23 @@ def _try_external_llm(
         else os.environ.get("GEMINI_API_KEY", "").strip()
     )
     if gemini_key and ai_provider in ("auto", "gemini"):
-        for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
-            try:
-                resp = httpx.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={gemini_key}",
-                    json={"contents": [{"parts": [{"text": system_prompt}]}]},
-                    timeout=20.0,
-                )
-                if resp.is_success:
-                    txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-                    m = re.search(r"\[.*\]", txt, re.DOTALL)
-                    if m:
-                        parsed = _normalize_llm_items(
-                            json.loads(m.group(0)), num_questions, topic, marks_per_question, per_question_seconds
-                        )
-                        if parsed:
-                            return "gemini_llm", parsed
-            except Exception:
-                continue
+        try:
+            resp = httpx.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}",
+                json={"contents": [{"parts": [{"text": system_prompt}]}]},
+                timeout=8.5,
+            )
+            if resp.is_success:
+                txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                m = re.search(r"\[.*\]", txt, re.DOTALL)
+                if m:
+                    parsed = _normalize_llm_items(
+                        json.loads(m.group(0)), num_questions, topic, marks_per_question, per_question_seconds
+                    )
+                    if parsed:
+                        return "gemini_llm", parsed
+        except Exception:
+            pass
 
     openai_key = (
         custom_key
@@ -334,7 +333,7 @@ def _try_external_llm(
                     "messages": [{"role": "user", "content": system_prompt}],
                     "temperature": 0.4,
                 },
-                timeout=20.0,
+                timeout=8.5,
             )
             if resp.is_success:
                 txt = resp.json()["choices"][0]["message"]["content"]
@@ -345,6 +344,60 @@ def _try_external_llm(
                     )
                     if parsed:
                         return "openai_llm", parsed
+        except Exception:
+            pass
+
+    groq_key = (
+        custom_key
+        if (ai_provider == "groq" or (ai_provider == "auto" and custom_key.startswith("gsk_")))
+        else os.environ.get("GROQ_API_KEY", "").strip()
+    )
+    if groq_key and ai_provider in ("auto", "groq"):
+        try:
+            resp = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {groq_key}"},
+                json={
+                    "model": "llama-3.3-70b-versatile",
+                    "messages": [{"role": "user", "content": system_prompt}],
+                    "temperature": 0.4,
+                },
+                timeout=8.5,
+            )
+            if resp.is_success:
+                txt = resp.json()["choices"][0]["message"]["content"]
+                m = re.search(r"\[.*\]", txt, re.DOTALL)
+                if m:
+                    parsed = _normalize_llm_items(
+                        json.loads(m.group(0)), num_questions, topic, marks_per_question, per_question_seconds
+                    )
+                    if parsed:
+                        return "groq_llm", parsed
+        except Exception:
+            pass
+
+    # Zero-key Online AI fallback when no paid API key is set (disabled in offline tests)
+    if ai_provider == "auto" and os.environ.get("DISABLE_EXTERNAL_AI") != "1":
+        try:
+            resp = httpx.post(
+                "https://text.pollinations.ai/openai",
+                json={
+                    "model": "openai",
+                    "messages": [{"role": "user", "content": system_prompt}],
+                    "temperature": 0.4,
+                },
+                timeout=8.5,
+            )
+            if resp.is_success:
+                data = resp.json()
+                txt = data["choices"][0]["message"]["content"]
+                m = re.search(r"\[.*\]", txt, re.DOTALL)
+                if m:
+                    parsed = _normalize_llm_items(
+                        json.loads(m.group(0)), num_questions, topic, marks_per_question, per_question_seconds
+                    )
+                    if parsed:
+                        return "online_llm", parsed
         except Exception:
             pass
 

@@ -792,12 +792,16 @@ export async function renderTeacherView(container, user, options = {}) {
             </div>
             <div class="field"><label>AI Engine</label>
               <select id="ai-provider">
-                <option value="auto" ${savedAiProv === "auto" ? "selected" : ""}>Auto (Gemini / OpenAI)</option>
+                <option value="auto" ${savedAiProv === "auto" ? "selected" : ""}>Auto (Online AI / Gemini / OpenAI)</option>
                 <option value="gemini" ${savedAiProv === "gemini" ? "selected" : ""}>Google Gemini API</option>
-                <option value="openai" ${savedAiProv === "openai" ? "selected" : ""}>OpenAI API</option>
+                <option value="openai" ${savedAiProv === "openai" ? "selected" : ""}>OpenAI (ChatGPT) API</option>
+                <option value="groq" ${savedAiProv === "groq" ? "selected" : ""}>Groq Llama API</option>
               </select>
             </div>
-            <div class="field" style="grid-column:1/-1;"><label>Gemini or OpenAI API Key (Optional)</label><input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="AIza... or sk-..." /></div>
+            <div class="field" style="grid-column:1/-1;">
+              <label>Gemini / OpenAI / Groq API Key (Optional — <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get Free Gemini Key</a>)</label>
+              <input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="AIza... (Gemini) or sk-... (OpenAI) or gsk_... (Groq)" />
+            </div>
           </div>
           <div style="display:flex;gap:0.6rem;margin-top:0.9rem;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary" id="run-ai-gen-btn">✨ Generate Questions &amp; Review</button>

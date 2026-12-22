@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 _TMP_DIR = tempfile.TemporaryDirectory()
 os.environ["ASSESSMENT_DB_PATH"] = os.path.join(_TMP_DIR.name, "test_platform.db")
 os.environ["DISABLE_MONGO_SYNC"] = "1"
+os.environ["DISABLE_EXTERNAL_AI"] = "1"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
