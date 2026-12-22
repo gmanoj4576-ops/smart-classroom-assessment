@@ -4,9 +4,18 @@ const TEACHER_SECTIONS = [
   { id: "dashboard", icon: "🏠", label: "Dashboard" },
   { id: "assessments", icon: "📝", label: "Assessments & Attendance" },
   { id: "create", icon: "✨", label: "Create Assessment" },
+  { id: "rules", icon: "⚙️", label: "Assessment Rules" },
   { id: "monitor", icon: "📊", label: "Live Monitor & Reports" },
   { id: "whatsapp", icon: "💬", label: "WhatsApp Dispatch" },
 ];
+
+function getSavedTeacherRules() {
+  try {
+    return JSON.parse(localStorage.getItem("cr_teacher_rules") || "{}") || {};
+  } catch (_) {
+    return {};
+  }
+}
 
 export async function renderTeacherView(container, user, options = {}) {
   const { setPortalMenu, initialSection } = options;
@@ -14,6 +23,7 @@ export async function renderTeacherView(container, user, options = {}) {
   let assessmentFilter = "all";
   let assessmentSearch = "";
   const now = new Date();
+  const savedRules = getSavedTeacherRules();
 
   const state = {
     dash: null,
@@ -38,10 +48,10 @@ export async function renderTeacherView(container, user, options = {}) {
       assessment_date: now.toISOString().slice(0, 10),
       start_time: now.toTimeString().slice(0, 5),
       window_start: new Date(now.getTime() - 10 * 60000).toISOString().slice(0, 16),
-      window_end: new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 16),
-      duration_minutes: Number(localStorage.getItem("cr_default_duration") || 30),
+      window_end: new Date(now.getTime() + (Number(savedRules.window_days || 7)) * 86400000).toISOString().slice(0, 16),
+      duration_minutes: Number(savedRules.duration_minutes || localStorage.getItem("cr_default_duration") || 30),
       per_question_seconds: 0,
-      pass_marks: 40,
+      pass_marks: Number(savedRules.pass_marks || 40),
       description: "",
       selectedMaterialIds: [],
       rawNotes: "",
@@ -52,45 +62,22 @@ export async function renderTeacherView(container, user, options = {}) {
       aiMarks: 2,
       aiPerQSec: 45,
       aiTopic: "",
-      allow_backward_nav: true,
-      shuffle_questions: true,
-      shuffle_options: true,
-      max_attempts: 1,
-      score_policy: "highest",
-      warning_threshold: 3,
-      violation_consequence: "auto_submit",
-      result_release_mode: "manual",
-      show_answer_key: "after_release",
-      show_explanations: true,
-      show_leaderboard: true,
-      require_fullscreen: localStorage.getItem("cr_default_fullscreen") !== "0",
-      block_clipboard_shortcuts: true,
-      require_seb_or_kiosk: false,
+      allow_backward_nav: savedRules.allow_backward_nav !== undefined ? savedRules.allow_backward_nav : true,
+      shuffle_questions: savedRules.shuffle_questions !== undefined ? savedRules.shuffle_questions : true,
+      shuffle_options: savedRules.shuffle_options !== undefined ? savedRules.shuffle_options : true,
+      max_attempts: Number(savedRules.max_attempts || 1),
+      score_policy: savedRules.score_policy || "highest",
+      warning_threshold: Number(savedRules.warning_threshold || 3),
+      violation_consequence: savedRules.violation_consequence || "auto_submit",
+      result_release_mode: savedRules.result_release_mode || "manual",
+      show_answer_key: savedRules.show_answer_key || "after_release",
+      show_explanations: savedRules.show_explanations !== undefined ? savedRules.show_explanations : true,
+      show_leaderboard: savedRules.show_leaderboard !== undefined ? savedRules.show_leaderboard : true,
+      require_fullscreen: savedRules.require_fullscreen !== undefined ? savedRules.require_fullscreen : (localStorage.getItem("cr_default_fullscreen") !== "0"),
+      block_clipboard_shortcuts: savedRules.block_clipboard_shortcuts !== undefined ? savedRules.block_clipboard_shortcuts : true,
+      require_seb_or_kiosk: Boolean(savedRules.require_seb_or_kiosk),
     },
-    builderQuestions: [
-      {
-        question_type: "mcq",
-        difficulty: "easy",
-        topic: "Core Concepts",
-        per_question_seconds: 45,
-        prompt: "Which data structure operates on FIFO (First-In First-Out) ordering?",
-        options: ["Stack", "Queue", "Binary Tree", "Graph"],
-        correct_answer: "Queue",
-        explanation: "A Queue enqueues at the rear and dequeues from the front (FIFO).",
-        marks: 2,
-      },
-      {
-        question_type: "true_false",
-        difficulty: "easy",
-        topic: "Core Concepts",
-        per_question_seconds: 30,
-        prompt: "True or False: Searching in a balanced AVL tree takes O(log n) worst-case time.",
-        options: ["True", "False"],
-        correct_answer: "True",
-        explanation: "AVL trees maintain height O(log n), ensuring O(log n) search.",
-        marks: 1,
-      },
-    ],
+    builderQuestions: [],
   };
 
   async function loadAll() {
@@ -172,6 +159,7 @@ export async function renderTeacherView(container, user, options = {}) {
     if (activeTab === "dashboard") renderDashboard(body);
     else if (activeTab === "assessments") renderAssessments(body);
     else if (activeTab === "create") renderCreateWizard(body);
+    else if (activeTab === "rules") renderRules(body);
     else if (activeTab === "monitor") renderMonitor(body);
     else renderWhatsAppLog(body);
   }
@@ -639,22 +627,19 @@ export async function renderTeacherView(container, user, options = {}) {
   function renderCreateWizard(el) {
     const w = state.wizard;
     const steps = [
-      "1. Class & Access",
-      "2. Schedule",
-      "3. Notes & Files",
-      "4. AI Studio",
-      "5. Question Bank",
-      "6. Rules",
-      "7. Preview & Publish",
+      "1. Details & Class",
+      "2. Upload & Generate",
+      "3. Review & Publish",
     ];
+    if (state.wizardStep > 3) state.wizardStep = 3;
     const totalMarks = state.builderQuestions.reduce((acc, q) => acc + (Number(q.marks) || 0), 0);
 
     el.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Assessment Builder &amp; AI Question Studio</h2>
-            <p class="card-sub">Follow the steps below or jump directly to any step</p>
+            <h2 class="card-title">Create Assessment (3 Simple Steps)</h2>
+            <p class="card-sub">Rules use your saved defaults from <strong>Menu → Assessment Rules</strong></p>
           </div>
           <span class="badge badge-blue">Marks: ${totalMarks} · Questions: ${state.builderQuestions.length}</span>
         </div>
@@ -677,10 +662,10 @@ export async function renderTeacherView(container, user, options = {}) {
           <button type="button" class="btn btn-outline" id="wiz-prev" ${state.wizardStep === 1 ? "disabled" : ""}>← Previous</button>
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
             ${
-              state.wizardStep < 7
+              state.wizardStep < 3
                 ? `<button type="button" class="btn btn-primary" id="wiz-next">Next Step →</button>`
-                : `<button type="button" class="btn btn-outline" id="wiz-save-draft">Save Draft</button>
-                   <button type="button" class="btn btn-emerald" id="wiz-publish">Approve &amp; Publish (PIN + QR)</button>`
+                : `<button type="button" class="btn btn-outline" id="wiz-save-draft" ${state.builderQuestions.length === 0 ? "disabled" : ""}>Save Draft</button>
+                   <button type="button" class="btn btn-emerald" id="wiz-publish" ${state.builderQuestions.length === 0 ? "disabled" : ""}>Approve &amp; Publish (PIN + QR)</button>`
             }
           </div>
         </div>
@@ -689,67 +674,52 @@ export async function renderTeacherView(container, user, options = {}) {
 
     const body = document.getElementById("wizard-step-body");
     if (state.wizardStep === 1) {
-      if (state.assignments.length) {
-        body.innerHTML = `
-          <div class="field">
-            <label>Select Class, Section &amp; Subject</label>
-            <select id="w-asg">
-              ${state.assignments.map((a, i) => `<option value="${i}" ${w.assignmentIdx === i ? "selected" : ""}>${esc(a.subject_code)} - ${esc(a.subject_name)} · ${esc(a.class_name)} (Section ${esc(a.section_name)})</option>`).join("")}
-            </select>
-          </div>
-          <label class="toggle-item" style="margin-top:0.85rem;">
-            <input type="checkbox" id="w-open-access" ${w.is_open_access ? "checked" : ""} />
-            <div>
-              <strong>Open Access (Any student with PIN or QR code can join)</strong>
-              <div style="font-size:0.78rem;color:var(--text-muted);">Recommended so any student in class can join immediately via PIN or QR.</div>
-            </div>
-          </label>
-        `;
-        body.querySelector("#w-asg").onchange = (e) => { w.assignmentIdx = Number(e.target.value); };
-        body.querySelector("#w-open-access").onchange = (e) => { w.is_open_access = e.target.checked; };
-      } else {
-        body.innerHTML = `
-          <div style="padding:0.75rem 0.9rem;border-radius:var(--radius-sm);background:var(--sky-soft);border:1px solid #bae6fd;margin-bottom:0.9rem;font-size:0.85rem;">
-            <strong>Open Access Mode Active:</strong> Publish to any class/subject below and share the generated PIN or QR code with any student.
-          </div>
-          <div class="form-grid">
-            <div class="field">
-              <label>Class &amp; Section</label>
-              <select id="w-sec">
-                ${state.allSections.map((s) => `<option value="${s.section_id}" ${Number(w.section_id) === Number(s.section_id) ? "selected" : ""}>${esc(s.programme_code || "")} · ${esc(s.class_name)} (Section ${esc(s.section_name)})</option>`).join("")}
-              </select>
-            </div>
-            <div class="field">
-              <label>Subject</label>
-              <select id="w-sub">
-                ${state.allSubjects.map((sub) => `<option value="${sub.subject_id}" ${Number(w.subject_id) === Number(sub.subject_id) ? "selected" : ""}>${esc(sub.subject_code)} - ${esc(sub.subject_name)}</option>`).join("")}
-              </select>
-            </div>
-          </div>
-          <label class="toggle-item" style="margin-top:0.85rem;">
-            <input type="checkbox" id="w-open-access" ${w.is_open_access ? "checked" : ""} />
-            <div>
-              <strong>Open Access (Allow any student with PIN or QR code to join)</strong>
-              <div style="font-size:0.78rem;color:var(--text-muted);">Any signed-in student with the PIN or QR code can join and take this assessment.</div>
-            </div>
-          </label>
-        `;
-        body.querySelector("#w-sec").onchange = (e) => { w.section_id = Number(e.target.value); };
-        body.querySelector("#w-sub").onchange = (e) => { w.subject_id = Number(e.target.value); };
-        body.querySelector("#w-open-access").onchange = (e) => { w.is_open_access = e.target.checked; };
-      }
-    } else if (state.wizardStep === 2) {
       body.innerHTML = `
-        <div class="form-grid">
+        <div class="form-grid" style="margin-bottom:0.9rem;">
           <div class="field" style="grid-column:1/-1;"><label>Assessment Title *</label><input id="w-title" value="${esc(w.title)}" placeholder="e.g. Today's Class Recap Quiz" /></div>
+          ${
+            state.assignments.length
+              ? `<div class="field" style="grid-column:1/-1;">
+                  <label>Assigned Class, Section &amp; Subject</label>
+                  <select id="w-asg">
+                    ${state.assignments.map((a, i) => `<option value="${i}" ${w.assignmentIdx === i ? "selected" : ""}>${esc(a.subject_code)} - ${esc(a.subject_name)} · ${esc(a.class_name)} (Section ${esc(a.section_name)})</option>`).join("")}
+                  </select>
+                </div>`
+              : `<div class="field">
+                  <label>Class &amp; Section</label>
+                  <select id="w-sec">
+                    ${state.allSections.map((s) => `<option value="${s.section_id}" ${Number(w.section_id) === Number(s.section_id) ? "selected" : ""}>${esc(s.programme_code || "")} · ${esc(s.class_name)} (Section ${esc(s.section_name)})</option>`).join("")}
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Subject</label>
+                  <select id="w-sub">
+                    ${state.allSubjects.map((sub) => `<option value="${sub.subject_id}" ${Number(w.subject_id) === Number(sub.subject_id) ? "selected" : ""}>${esc(sub.subject_code)} - ${esc(sub.subject_name)}</option>`).join("")}
+                  </select>
+                </div>`
+          }
           <div class="field"><label>Date</label><input id="w-date" type="date" value="${esc(w.assessment_date)}" /></div>
           <div class="field"><label>Start Time</label><input id="w-time" type="time" value="${esc(w.start_time)}" /></div>
           <div class="field"><label>Duration (minutes)</label><input id="w-dur" type="number" min="1" value="${w.duration_minutes}" /></div>
           <div class="field"><label>Pass Percentage (%)</label><input id="w-pass" type="number" min="0" max="100" value="${w.pass_marks}" /></div>
-          <div class="field" style="grid-column:1/-1;"><label>Student Instructions</label><textarea id="w-desc" rows="3" placeholder="Answer all questions within the allotted time.">${esc(w.description)}</textarea></div>
+          <div class="field" style="grid-column:1/-1;"><label>Instructions</label><textarea id="w-desc" rows="2" placeholder="Answer all questions within the allotted time.">${esc(w.description)}</textarea></div>
         </div>
+        <label class="toggle-item">
+          <input type="checkbox" id="w-open-access" ${w.is_open_access ? "checked" : ""} />
+          <div>
+            <strong>Open Access (Any student with PIN or QR code can join)</strong>
+            <div style="font-size:0.78rem;color:var(--text-muted);">Share the generated PIN or QR code so any signed-in student can join immediately.</div>
+          </div>
+        </label>
       `;
-      const sync2 = () => {
+      const asgEl = body.querySelector("#w-asg");
+      if (asgEl) asgEl.onchange = (e) => { w.assignmentIdx = Number(e.target.value); };
+      const secEl = body.querySelector("#w-sec");
+      if (secEl) secEl.onchange = (e) => { w.section_id = Number(e.target.value); };
+      const subEl = body.querySelector("#w-sub");
+      if (subEl) subEl.onchange = (e) => { w.subject_id = Number(e.target.value); };
+      body.querySelector("#w-open-access").onchange = (e) => { w.is_open_access = e.target.checked; };
+      const sync1 = () => {
         w.title = body.querySelector("#w-title").value;
         w.assessment_date = body.querySelector("#w-date").value;
         w.start_time = body.querySelector("#w-time").value;
@@ -757,80 +727,112 @@ export async function renderTeacherView(container, user, options = {}) {
         w.pass_marks = Number(body.querySelector("#w-pass").value) || 40;
         w.description = body.querySelector("#w-desc").value;
       };
-      body.querySelectorAll("input,textarea").forEach((inp) => (inp.oninput = sync2));
-    } else if (state.wizardStep === 3) {
+      body.querySelectorAll("input,textarea").forEach((inp) => (inp.oninput = sync1));
+    } else if (state.wizardStep === 2) {
+      const savedAiKey = localStorage.getItem("classrecap_ai_key") || localStorage.getItem("cr_ai_custom_key") || "";
+      const savedAiProv = localStorage.getItem("classrecap_ai_provider") || localStorage.getItem("cr_ai_provider") || "auto";
       body.innerHTML = `
-        <div class="split-2">
-          <form id="mat-upload-form" class="card" style="padding:0.9rem;background:var(--bg-subtle);">
-            <h4 style="margin:0 0 0.6rem;">Upload Slides / PDF / Notes</h4>
-            <div class="field"><label>Title</label><input name="title" placeholder="Lecture 5 Slides" /></div>
-            <div class="field" style="margin-top:0.5rem;"><label>Choose File (PPTX, PDF, DOCX, TXT)</label><input type="file" name="file" accept=".pptx,.ppt,.pdf,.docx,.doc,.txt,.md" required /></div>
-            <button type="submit" class="btn btn-primary btn-sm" style="margin-top:0.7rem;">Upload &amp; Extract</button>
+        <div class="split-2" style="margin-bottom:1rem;">
+          <form id="mat-upload-form" class="card" style="padding:0.95rem;background:var(--bg-subtle);">
+            <h4 style="margin:0 0 0.55rem;">1. Upload Document (PPTX, Word, Excel, PDF, CSV, TXT)</h4>
+            <div class="field"><label>Title (Optional)</label><input name="title" placeholder="Today's Lecture Slides / Sheet" /></div>
+            <div class="field" style="margin-top:0.5rem;"><label>Select File</label><input type="file" name="file" accept=".pptx,.ppt,.pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.md" required /></div>
+            <button type="submit" class="btn btn-primary btn-sm" style="margin-top:0.7rem;" id="upload-mat-btn">Upload &amp; Select File</button>
           </form>
 
-          <form id="mat-notes-form" class="card" style="padding:0.9rem;background:var(--bg-subtle);">
-            <h4 style="margin:0 0 0.6rem;">Or Paste Today's Class Notes</h4>
-            <div class="field"><label>Title</label><input name="title" required placeholder="Topic Notes" /></div>
-            <div class="field" style="margin-top:0.5rem;"><label>Summary / Key Points</label><textarea name="content" rows="4" required placeholder="Paste key definitions, concepts, or formulas..."></textarea></div>
-            <button type="submit" class="btn btn-emerald btn-sm" style="margin-top:0.7rem;">Save Notes</button>
-          </form>
+          <div class="card" style="padding:0.95rem;background:var(--bg-subtle);">
+            <h4 style="margin:0 0 0.55rem;">Or Paste Topic / Class Notes</h4>
+            <div class="field"><label>Lecture Summary / Concepts</label><textarea id="ai-notes" rows="4" placeholder="Paste key concepts, definitions, or notes from today's class...">${esc(w.rawNotes)}</textarea></div>
+          </div>
         </div>
 
-        <div class="table-wrap" style="margin-top:0.9rem;">
-          <table>
-            <thead><tr><th>Select</th><th>Title</th><th>File</th><th>Words</th><th>Preview</th></tr></thead>
-            <tbody>
-              ${state.materials
-                .map(
-                  (m) => `<tr>
-                  <td><input type="checkbox" class="mat-check" value="${m.id}" ${w.selectedMaterialIds.includes(m.id) ? "checked" : ""} /></td>
-                  <td><strong>${esc(m.title)}</strong></td>
-                  <td><span class="badge">${esc(m.file_type.toUpperCase())}</span> ${esc(m.filename)}</td>
-                  <td>${m.word_count}</td>
-                  <td style="font-size:0.76rem;color:var(--text-muted);">${esc(m.extracted_text.slice(0, 110))}…</td>
-                </tr>`
-                )
-                .join("") || `<tr><td colspan="5">No materials uploaded yet.</td></tr>`}
-            </tbody>
-          </table>
+        ${
+          state.materials.length
+            ? `<div class="table-wrap" style="margin-bottom:1rem;">
+                <table>
+                  <thead><tr><th>Use</th><th>Uploaded Material</th><th>Type</th><th>Words</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${state.materials
+                      .map(
+                        (m) => `<tr>
+                        <td><input type="checkbox" class="mat-check" value="${m.id}" ${w.selectedMaterialIds.includes(m.id) ? "checked" : ""} /></td>
+                        <td><strong>${esc(m.title)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">${esc(m.extracted_text.slice(0, 90))}…</div></td>
+                        <td><span class="badge">${esc(m.file_type.toUpperCase())}</span></td>
+                        <td>${m.word_count}</td>
+                        <td><button type="button" class="btn btn-danger btn-sm del-mat-btn" data-id="${m.id}">Delete</button></td>
+                      </tr>`
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>`
+            : ""
+        }
+
+        <div class="card" style="padding:0.95rem;background:var(--bg-subtle);">
+          <h4 style="margin:0 0 0.7rem;">2. Generate Conceptual Questions from Selected Material</h4>
+          <div class="form-grid">
+            <div class="field"><label>Questions</label><input id="ai-cnt" type="number" min="1" max="30" value="${w.aiCount}" /></div>
+            <div class="field"><label>Difficulty</label>
+              <select id="ai-diff">
+                <option value="easy" ${w.aiDifficulty === "easy" ? "selected" : ""}>Easy</option>
+                <option value="medium" ${w.aiDifficulty === "medium" ? "selected" : ""}>Medium</option>
+                <option value="hard" ${w.aiDifficulty === "hard" ? "selected" : ""}>Hard</option>
+                <option value="mixed" ${w.aiDifficulty === "mixed" ? "selected" : ""}>Mixed</option>
+              </select>
+            </div>
+            <div class="field"><label>Marks / Q</label><input id="ai-marks" type="number" min="0.5" step="0.5" value="${w.aiMarks}" /></div>
+            <div class="field"><label>Topic Focus (Optional)</label><input id="ai-topic" value="${esc(w.aiTopic)}" placeholder="e.g. AVL Trees, Normalization" /></div>
+            <div class="field">
+              <label>Types</label>
+              <div style="display:flex;gap:0.4rem;">
+                <label class="checkbox-row" style="flex:1;"><input type="checkbox" id="ai-mcq" ${w.aiMcq ? "checked" : ""} /> MCQ</label>
+                <label class="checkbox-row" style="flex:1;"><input type="checkbox" id="ai-tf" ${w.aiTf ? "checked" : ""} /> T/F</label>
+              </div>
+            </div>
+            <div class="field"><label>AI Engine</label>
+              <select id="ai-provider">
+                <option value="auto" ${savedAiProv === "auto" ? "selected" : ""}>Auto (Gemini / OpenAI)</option>
+                <option value="gemini" ${savedAiProv === "gemini" ? "selected" : ""}>Google Gemini API</option>
+                <option value="openai" ${savedAiProv === "openai" ? "selected" : ""}>OpenAI API</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column:1/-1;"><label>Gemini or OpenAI API Key (Optional)</label><input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="AIza... or sk-..." /></div>
+          </div>
+          <div style="display:flex;gap:0.6rem;margin-top:0.9rem;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="run-ai-gen-btn">✨ Generate Questions &amp; Review</button>
+            <button type="button" class="btn btn-outline" id="append-ai-gen-btn">+ Append More Questions</button>
+          </div>
         </div>
       `;
+
+      body.querySelector("#ai-notes").oninput = (e) => { w.rawNotes = e.target.value; };
       body.querySelector("#mat-upload-form").onsubmit = async (e) => {
         e.preventDefault();
         const fileObj = e.target.querySelector('input[type="file"]')?.files?.[0];
-        if (fileObj && fileObj.size > 4.2 * 1024 * 1024) {
+        if (!fileObj) return toast("Please choose a file first", "warn");
+        if (fileObj.size > 4.2 * 1024 * 1024) {
           return toast("File exceeds 4.2 MB limit. Please upload a smaller file or paste notes.", "warn", 6000);
         }
+        const upBtn = body.querySelector("#upload-mat-btn");
+        upBtn.disabled = true;
         const fd = new FormData(e.target);
         const asg = state.assignments[w.assignmentIdx];
         if (asg) fd.append("subject_id", String(asg.subject_id));
+        else if (w.subject_id) fd.append("subject_id", String(w.subject_id));
         try {
           const res = await api("/api/teacher/materials/upload", { method: "POST", body: fd });
-          w.selectedMaterialIds.push(res.material.id);
-          toast(`Uploaded & extracted ${res.material.word_count} words`, "success");
+          w.selectedMaterialIds = [res.material.id];
+          toast(`Uploaded & extracted ${res.material.word_count} words from ${res.material.filename}`, "success");
           await loadAll();
           renderCreateWizard(el);
         } catch (err) {
           toast(err.message, "danger");
+        } finally {
+          upBtn.disabled = false;
         }
       };
-      body.querySelector("#mat-notes-form").onsubmit = async (e) => {
-        e.preventDefault();
-        const fd = new FormData(e.target);
-        const asg = state.assignments[w.assignmentIdx];
-        try {
-          const res = await api("/api/teacher/materials/text", {
-            method: "POST",
-            body: JSON.stringify({ subject_id: asg?.subject_id || null, title: fd.get("title"), content: fd.get("content") }),
-          });
-          w.selectedMaterialIds.push(res.material.id);
-          toast("Notes saved", "success");
-          await loadAll();
-          renderCreateWizard(el);
-        } catch (err) {
-          toast(err.message, "danger");
-        }
-      };
+
       body.querySelectorAll(".mat-check").forEach((cb) => {
         cb.onchange = () => {
           const id = Number(cb.value);
@@ -838,50 +840,21 @@ export async function renderTeacherView(container, user, options = {}) {
           if (!cb.checked) w.selectedMaterialIds = w.selectedMaterialIds.filter((x) => x !== id);
         };
       });
-    } else if (state.wizardStep === 4) {
-      const savedAiKey = localStorage.getItem("classrecap_ai_key") || localStorage.getItem("cr_ai_custom_key") || "";
-      const savedAiProv = localStorage.getItem("classrecap_ai_provider") || localStorage.getItem("cr_ai_provider") || "auto";
-      body.innerHTML = `
-        <div class="form-grid">
-          <div class="field"><label>Number of Questions</label><input id="ai-cnt" type="number" min="1" max="30" value="${w.aiCount}" /></div>
-          <div class="field"><label>Difficulty</label>
-            <select id="ai-diff">
-              <option value="easy" ${w.aiDifficulty === "easy" ? "selected" : ""}>Easy</option>
-              <option value="medium" ${w.aiDifficulty === "medium" ? "selected" : ""}>Medium</option>
-              <option value="hard" ${w.aiDifficulty === "hard" ? "selected" : ""}>Hard</option>
-              <option value="mixed" ${w.aiDifficulty === "mixed" ? "selected" : ""}>Mixed</option>
-            </select>
-          </div>
-          <div class="field"><label>Marks per Question</label><input id="ai-marks" type="number" min="0.5" step="0.5" value="${w.aiMarks}" /></div>
-          <div class="field"><label>Question Timer (sec)</label><input id="ai-sec" type="number" min="0" value="${w.aiPerQSec}" /></div>
-          <div class="field"><label>Topic Focus (Optional)</label><input id="ai-topic" value="${esc(w.aiTopic)}" placeholder="e.g. Binary Trees, SQL Joins" /></div>
-          <div class="field">
-            <label>Question Types</label>
-            <div style="display:flex;gap:0.5rem;">
-              <label class="checkbox-row" style="flex:1;"><input type="checkbox" id="ai-mcq" ${w.aiMcq ? "checked" : ""} /> MCQ</label>
-              <label class="checkbox-row" style="flex:1;"><input type="checkbox" id="ai-tf" ${w.aiTf ? "checked" : ""} /> True/False</label>
-            </div>
-          </div>
-          <div class="field"><label>AI Engine</label>
-            <select id="ai-provider">
-              <option value="auto" ${savedAiProv === "auto" ? "selected" : ""}>Auto (Gemini / OpenAI)</option>
-              <option value="gemini" ${savedAiProv === "gemini" ? "selected" : ""}>Google Gemini API</option>
-              <option value="openai" ${savedAiProv === "openai" ? "selected" : ""}>OpenAI API</option>
-            </select>
-          </div>
-          <div class="field"><label>Gemini / OpenAI API Key (Optional)</label><input id="ai-key" type="password" value="${esc(savedAiKey)}" placeholder="AIza... or sk-..." /></div>
-          <div class="field" style="grid-column:1/-1;"><label>Quick Class Recap Notes (Optional if file uploaded)</label><textarea id="ai-notes" rows="3" placeholder="Paste today's class summary or key points...">${esc(w.rawNotes)}</textarea></div>
-        </div>
-        <div style="display:flex;gap:0.6rem;margin-top:1rem;flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary" id="run-ai-gen-btn">✨ Generate &amp; Append Questions</button>
-          <button type="button" class="btn btn-outline" id="replace-ai-gen-btn">🔄 Replace Existing Questions</button>
-        </div>
-      `;
+      body.querySelectorAll(".del-mat-btn").forEach((b) => {
+        b.onclick = async () => {
+          const id = Number(b.dataset.id);
+          await api(`/api/teacher/materials/${id}`, { method: "DELETE" });
+          w.selectedMaterialIds = w.selectedMaterialIds.filter((x) => x !== id);
+          toast("Material deleted", "success");
+          await loadAll();
+          renderCreateWizard(el);
+        };
+      });
+
       const runGen = async (replace) => {
         w.aiCount = Number(body.querySelector("#ai-cnt").value) || 5;
         w.aiDifficulty = body.querySelector("#ai-diff").value;
         w.aiMarks = Number(body.querySelector("#ai-marks").value) || 2;
-        w.aiPerQSec = Number(body.querySelector("#ai-sec").value) || 0;
         w.aiTopic = body.querySelector("#ai-topic").value;
         w.aiMcq = body.querySelector("#ai-mcq").checked;
         w.aiTf = body.querySelector("#ai-tf").checked;
@@ -891,15 +864,19 @@ export async function renderTeacherView(container, user, options = {}) {
         localStorage.setItem("classrecap_ai_provider", aiProv);
         if (aiKey) localStorage.setItem("classrecap_ai_key", aiKey);
 
+        if (!w.selectedMaterialIds.length && !w.rawNotes.trim()) {
+          return toast("Please upload/select a document or paste class notes first.", "warn");
+        }
         const qtypes = [];
         if (w.aiMcq) qtypes.push("mcq");
         if (w.aiTf) qtypes.push("true_false");
-        const matIds = w.selectedMaterialIds.length ? w.selectedMaterialIds : state.materials.slice(0, 1).map((m) => m.id);
+        const genBtn = body.querySelector(replace ? "#run-ai-gen-btn" : "#append-ai-gen-btn");
+        genBtn.disabled = true;
         try {
           const res = await api("/api/teacher/ai/generate-questions", {
             method: "POST",
             body: JSON.stringify({
-              material_ids: matIds,
+              material_ids: w.selectedMaterialIds,
               raw_notes: w.rawNotes,
               topic: w.aiTopic,
               num_questions: w.aiCount,
@@ -913,77 +890,83 @@ export async function renderTeacherView(container, user, options = {}) {
           });
           if (replace) state.builderQuestions = res.questions;
           else state.builderQuestions = [...state.builderQuestions, ...res.questions];
-          toast(`Generated ${res.questions.length} questions (${res.engine}). Review in Step 5.`, "success");
-          state.wizardStep = 5;
+          toast(`Generated ${res.questions.length} conceptual questions (${res.engine})`, "success");
+          state.wizardStep = 3;
           renderCreateWizard(el);
         } catch (err) {
           toast(err.message, "danger");
+        } finally {
+          genBtn.disabled = false;
         }
       };
-      body.querySelector("#run-ai-gen-btn").onclick = () => runGen(false);
-      body.querySelector("#replace-ai-gen-btn").onclick = () => runGen(true);
-    } else if (state.wizardStep === 5) {
+      body.querySelector("#run-ai-gen-btn").onclick = () => runGen(true);
+      body.querySelector("#append-ai-gen-btn").onclick = () => runGen(false);
+    } else {
       const diffBadge = (d) =>
         d === "easy" ? "badge-emerald" : d === "hard" ? "badge-danger" : "badge-amber";
       body.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem;flex-wrap:wrap;gap:0.5rem;">
-          <strong>Question Bank (${state.builderQuestions.length} Problems · ${totalMarks} Marks)</strong>
+          <strong>Review &amp; Edit Questions (${state.builderQuestions.length} · ${totalMarks} Marks)</strong>
           <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline btn-sm add-q-btn" data-type="mcq">+ MCQ</button>
             <button type="button" class="btn btn-outline btn-sm add-q-btn" data-type="true_false">+ True/False</button>
             <button type="button" class="btn btn-outline btn-sm add-q-btn" data-type="short_answer">+ Short Answer</button>
           </div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:0.85rem;">
-          ${state.builderQuestions
-            .map(
-              (q, i) => `
-            <div class="ct-problem-card" data-qidx="${i}">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem;flex-wrap:wrap;gap:0.4rem;">
-                <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
-                  <strong style="font-size:0.95rem;">Problem #${i + 1}</strong>
-                  <span class="badge badge-blue">${esc(q.question_type.toUpperCase())}</span>
-                  <span class="badge ${diffBadge(q.difficulty || "medium")}">${esc((q.difficulty || "medium").toUpperCase())}</span>
-                  <span class="badge">${q.marks} Marks</span>
-                </div>
-                <button type="button" class="btn btn-danger btn-sm remove-q-btn" data-idx="${i}">Remove</button>
-              </div>
-              <div class="form-grid">
-                <div class="field" style="grid-column:1/-1;"><label>Question Prompt</label><textarea class="q-prompt" rows="2">${esc(q.prompt)}</textarea></div>
-                ${
-                  q.question_type === "mcq" || q.question_type === "multi_select"
-                    ? `<div class="field"><label>Options (comma-separated)</label><input class="q-options" value="${esc((q.options || []).join(", "))}" /></div>`
-                    : ""
-                }
-                <div class="field"><label>Correct Answer</label>
-                  ${
-                    q.question_type === "true_false"
-                      ? `<select class="q-correct"><option value="True" ${q.correct_answer === "True" ? "selected" : ""}>True</option><option value="False" ${q.correct_answer === "False" ? "selected" : ""}>False</option></select>`
-                      : `<input class="q-correct" value="${esc(Array.isArray(q.correct_answer) ? q.correct_answer.join(", ") : q.correct_answer || "")}" />`
-                  }
-                </div>
-                <div class="field"><label>Marks</label><input type="number" class="q-marks" value="${q.marks}" min="0.5" step="0.5" /></div>
-                <div class="field"><label>Timer (sec, 0=none)</label><input type="number" class="q-sec" value="${q.per_question_seconds || 0}" min="0" /></div>
-                <div class="field"><label>Difficulty</label>
-                  <select class="q-diff">
-                    <option value="easy" ${q.difficulty === "easy" ? "selected" : ""}>Easy</option>
-                    <option value="medium" ${q.difficulty === "medium" ? "selected" : ""}>Medium</option>
-                    <option value="hard" ${q.difficulty === "hard" ? "selected" : ""}>Hard</option>
-                  </select>
-                </div>
-                <div class="field" style="grid-column:1/-1;"><label>Explanation</label><input class="q-exp" value="${esc(q.explanation || "")}" /></div>
-              </div>
-            </div>`
-            )
-            .join("")}
-        </div>
+        ${
+          state.builderQuestions.length === 0
+            ? `<div style="padding:1.25rem;border:1px dashed var(--border-strong);border-radius:var(--radius-md);text-align:center;color:var(--text-muted);">
+                No questions yet. Go back to <strong>Step 2</strong> to generate questions from your uploaded file, or click <strong>+ MCQ</strong> above.
+              </div>`
+            : `<div style="display:flex;flex-direction:column;gap:0.85rem;">
+                ${state.builderQuestions
+                  .map(
+                    (q, i) => `
+                  <div class="ct-problem-card" data-qidx="${i}">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem;flex-wrap:wrap;gap:0.4rem;">
+                      <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+                        <strong style="font-size:0.95rem;">Question #${i + 1}</strong>
+                        <span class="badge badge-blue">${esc(q.question_type.toUpperCase())}</span>
+                        <span class="badge ${diffBadge(q.difficulty || "medium")}">${esc((q.difficulty || "medium").toUpperCase())}</span>
+                        <span class="badge">${q.marks} Marks</span>
+                      </div>
+                      <button type="button" class="btn btn-danger btn-sm remove-q-btn" data-idx="${i}">Remove</button>
+                    </div>
+                    <div class="form-grid">
+                      <div class="field" style="grid-column:1/-1;"><label>Question Prompt</label><textarea class="q-prompt" rows="2">${esc(q.prompt)}</textarea></div>
+                      ${
+                        q.question_type === "mcq" || q.question_type === "multi_select"
+                          ? `<div class="field"><label>Options (comma-separated)</label><input class="q-options" value="${esc((q.options || []).join(", "))}" /></div>`
+                          : ""
+                      }
+                      <div class="field"><label>Correct Answer</label>
+                        ${
+                          q.question_type === "true_false"
+                            ? `<select class="q-correct"><option value="True" ${q.correct_answer === "True" ? "selected" : ""}>True</option><option value="False" ${q.correct_answer === "False" ? "selected" : ""}>False</option></select>`
+                            : `<input class="q-correct" value="${esc(Array.isArray(q.correct_answer) ? q.correct_answer.join(", ") : q.correct_answer || "")}" />`
+                        }
+                      </div>
+                      <div class="field"><label>Marks</label><input type="number" class="q-marks" value="${q.marks}" min="0.5" step="0.5" /></div>
+                      <div class="field"><label>Difficulty</label>
+                        <select class="q-diff">
+                          <option value="easy" ${q.difficulty === "easy" ? "selected" : ""}>Easy</option>
+                          <option value="medium" ${q.difficulty === "medium" ? "selected" : ""}>Medium</option>
+                          <option value="hard" ${q.difficulty === "hard" ? "selected" : ""}>Hard</option>
+                        </select>
+                      </div>
+                      <div class="field" style="grid-column:1/-1;"><label>Explanation</label><input class="q-exp" value="${esc(q.explanation || "")}" /></div>
+                    </div>
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+        }
       `;
-      const sync5 = () => {
+      const sync3 = () => {
         body.querySelectorAll("[data-qidx]").forEach((card) => {
           const q = state.builderQuestions[Number(card.dataset.qidx)];
           q.prompt = card.querySelector(".q-prompt").value;
           q.marks = Number(card.querySelector(".q-marks").value) || 1;
-          q.per_question_seconds = Number(card.querySelector(".q-sec").value) || 0;
           q.difficulty = card.querySelector(".q-diff").value;
           q.explanation = card.querySelector(".q-exp").value;
           const optsEl = card.querySelector(".q-options");
@@ -991,16 +974,16 @@ export async function renderTeacherView(container, user, options = {}) {
           q.correct_answer = card.querySelector(".q-correct").value;
         });
       };
-      body.querySelectorAll("input,textarea,select").forEach((inp) => (inp.oninput = sync5));
+      body.querySelectorAll("input,textarea,select").forEach((inp) => (inp.oninput = sync3));
       body.querySelectorAll(".add-q-btn").forEach((b) => {
         b.onclick = () => {
-          sync5();
+          sync3();
           const t = b.dataset.type;
           state.builderQuestions.push({
             question_type: t,
             difficulty: "medium",
             per_question_seconds: w.aiPerQSec,
-            prompt: `New ${t} question`,
+            prompt: "",
             options: t === "true_false" ? ["True", "False"] : t === "mcq" ? ["Option A", "Option B", "Option C", "Option D"] : [],
             correct_answer: t === "true_false" ? "True" : "Option A",
             explanation: "",
@@ -1011,74 +994,11 @@ export async function renderTeacherView(container, user, options = {}) {
       });
       body.querySelectorAll(".remove-q-btn").forEach((b) => {
         b.onclick = () => {
-          sync5();
-          if (state.builderQuestions.length <= 1) return toast("At least 1 question is required", "warn");
+          sync3();
           state.builderQuestions.splice(Number(b.dataset.idx), 1);
           renderCreateWizard(el);
         };
       });
-    } else if (state.wizardStep === 6) {
-      body.innerHTML = `
-        <div class="form-grid">
-          <div class="field"><label>Window Start</label><input id="w-ws" type="datetime-local" value="${esc(w.window_start)}" /></div>
-          <div class="field"><label>Window End</label><input id="w-we" type="datetime-local" value="${esc(w.window_end)}" /></div>
-          <div class="field"><label>Max Attempts</label><input id="w-att" type="number" min="1" max="10" value="${w.max_attempts}" /></div>
-          <div class="field"><label>Warning Threshold</label><input id="w-wt" type="number" min="1" max="20" value="${w.warning_threshold}" /></div>
-          <div class="field"><label>Violation Consequence</label>
-            <select id="w-vc">
-              <option value="auto_submit" ${w.violation_consequence === "auto_submit" ? "selected" : ""}>Auto-Submit &amp; Flag</option>
-              <option value="flag_only" ${w.violation_consequence === "flag_only" ? "selected" : ""}>Flag for Review</option>
-            </select>
-          </div>
-          <div class="field"><label>Result Visibility</label>
-            <select id="w-rel">
-              <option value="manual" ${w.result_release_mode === "manual" ? "selected" : ""}>Hidden Until Teacher Releases</option>
-              <option value="immediate" ${w.result_release_mode === "immediate" ? "selected" : ""}>Immediate Auto-Release</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-grid" style="margin-top:0.85rem;">
-          <label class="checkbox-row"><input type="checkbox" id="w-back" ${w.allow_backward_nav ? "checked" : ""} /> Allow Backward Navigation</label>
-          <label class="checkbox-row"><input type="checkbox" id="w-sq" ${w.shuffle_questions ? "checked" : ""} /> Random Question Order</label>
-          <label class="checkbox-row"><input type="checkbox" id="w-so" ${w.shuffle_options ? "checked" : ""} /> Random Option Order</label>
-          <label class="checkbox-row"><input type="checkbox" id="w-fs" ${w.require_fullscreen ? "checked" : ""} /> Require Fullscreen</label>
-          <label class="checkbox-row"><input type="checkbox" id="w-seb" ${w.require_seb_or_kiosk ? "checked" : ""} /> Require SEB / Kiosk</label>
-        </div>
-      `;
-      const sync6 = () => {
-        w.window_start = body.querySelector("#w-ws").value;
-        w.window_end = body.querySelector("#w-we").value;
-        w.max_attempts = Number(body.querySelector("#w-att").value) || 1;
-        w.warning_threshold = Number(body.querySelector("#w-wt").value) || 3;
-        w.violation_consequence = body.querySelector("#w-vc").value;
-        w.result_release_mode = body.querySelector("#w-rel").value;
-        w.allow_backward_nav = body.querySelector("#w-back").checked;
-        w.shuffle_questions = body.querySelector("#w-sq").checked;
-        w.shuffle_options = body.querySelector("#w-so").checked;
-        w.require_fullscreen = body.querySelector("#w-fs").checked;
-        w.require_seb_or_kiosk = body.querySelector("#w-seb").checked;
-      };
-      body.querySelectorAll("input,select").forEach((inp) => (inp.onchange = sync6));
-    } else {
-      const asg = state.assignments[w.assignmentIdx];
-      body.innerHTML = `
-        <div style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:10px;padding:1rem;">
-          <h3 style="margin-top:0;">Final Preview</h3>
-          <div><strong>Title:</strong> ${esc(w.title || "(Untitled Assessment)")} · <strong>Access:</strong> ${w.is_open_access || !state.assignments.length ? "Open Access (Any student with PIN/QR)" : `${esc(asg?.class_name || "")} (${esc(asg?.section_name || "")})`}</div>
-          <div style="margin-top:0.35rem;"><strong>Duration:</strong> ${w.duration_minutes} min · <strong>Questions:</strong> ${state.builderQuestions.length} · <strong>Total Marks:</strong> ${totalMarks}</div>
-          <div style="margin-top:0.85rem;display:flex;flex-direction:column;gap:0.5rem;">
-            ${state.builderQuestions
-              .map(
-                (q, i) => `
-              <div style="padding:0.7rem;background:#fff;border:1px solid var(--border);border-radius:8px;">
-                <strong>Q${i + 1} (${esc(q.question_type)} · ${esc(q.difficulty)} · ${q.marks}m):</strong> ${esc(q.prompt)}
-                <div style="font-size:0.78rem;color:var(--emerald);margin-top:0.2rem;">Key: ${esc(q.correct_answer)}</div>
-              </div>`
-              )
-              .join("")}
-          </div>
-        </div>
-      `;
     }
 
     el.querySelectorAll("[data-wstep]").forEach((b) => {
@@ -1096,7 +1016,7 @@ export async function renderTeacherView(container, user, options = {}) {
     const nextBtn = el.querySelector("#wiz-next");
     if (nextBtn) {
       nextBtn.onclick = () => {
-        if (state.wizardStep === 2 && !w.title.trim()) {
+        if (state.wizardStep === 1 && !w.title.trim()) {
           return toast("Please enter an Assessment Title before proceeding", "warn");
         }
         state.wizardStep += 1;
@@ -1106,6 +1026,7 @@ export async function renderTeacherView(container, user, options = {}) {
 
     const submitWizard = async (publishNow) => {
       if (!w.title.trim()) return toast("Assessment Title is required", "warn");
+      if (!state.builderQuestions.length) return toast("Add or generate at least 1 question first", "warn");
       let subjectId = w.subject_id;
       let sectionId = w.section_id;
       let termId = null;
@@ -1162,12 +1083,18 @@ export async function renderTeacherView(container, user, options = {}) {
         if (publishNow) {
           const pub = await api(`/api/teacher/assessments/${created.id}/publish?auto_share_whatsapp=true`, { method: "POST" });
           toast(`Assessment Published! PIN: ${pub.assessment_pin}`, "success");
+          state.builderQuestions = [];
+          state.wizardStep = 1;
+          w.title = "";
           await loadAll();
           activeTab = "assessments";
           render();
           showQrModal(pub.assessment.id, pub.assessment.access_code, pub.assessment_pin, pub.assessment.title);
         } else {
           toast("Saved as Draft", "success");
+          state.builderQuestions = [];
+          state.wizardStep = 1;
+          w.title = "";
           await loadAll();
           activeTab = "assessments";
           render();
@@ -1180,6 +1107,79 @@ export async function renderTeacherView(container, user, options = {}) {
     const pubBtn = el.querySelector("#wiz-publish");
     if (draftBtn) draftBtn.onclick = () => submitWizard(false);
     if (pubBtn) pubBtn.onclick = () => submitWizard(true);
+  }
+
+  function renderRules(el) {
+    const w = state.wizard;
+    el.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Default Assessment Rules &amp; Proctoring</h2>
+            <p class="card-sub">Configure your default exam rules once — applied automatically to every new assessment</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="save-rules-btn">Save Default Rules</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field"><label>Default Duration (minutes)</label><input id="r-dur" type="number" min="1" value="${w.duration_minutes}" /></div>
+          <div class="field"><label>Default Pass (%)</label><input id="r-pass" type="number" min="0" max="100" value="${w.pass_marks}" /></div>
+          <div class="field"><label>Max Attempts</label><input id="r-att" type="number" min="1" max="10" value="${w.max_attempts}" /></div>
+          <div class="field"><label>Warning Threshold</label><input id="r-wt" type="number" min="1" max="20" value="${w.warning_threshold}" /></div>
+          <div class="field"><label>Violation Consequence</label>
+            <select id="r-vc">
+              <option value="auto_submit" ${w.violation_consequence === "auto_submit" ? "selected" : ""}>Auto-Submit &amp; Flag</option>
+              <option value="flag_only" ${w.violation_consequence === "flag_only" ? "selected" : ""}>Flag for Review</option>
+            </select>
+          </div>
+          <div class="field"><label>Result Visibility</label>
+            <select id="r-rel">
+              <option value="manual" ${w.result_release_mode === "manual" ? "selected" : ""}>Hidden Until Teacher Releases</option>
+              <option value="immediate" ${w.result_release_mode === "immediate" ? "selected" : ""}>Immediate Auto-Release</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid" style="margin-top:1rem;">
+          <label class="checkbox-row"><input type="checkbox" id="r-back" ${w.allow_backward_nav ? "checked" : ""} /> Allow Backward Navigation</label>
+          <label class="checkbox-row"><input type="checkbox" id="r-sq" ${w.shuffle_questions ? "checked" : ""} /> Random Question Order</label>
+          <label class="checkbox-row"><input type="checkbox" id="r-so" ${w.shuffle_options ? "checked" : ""} /> Random Option Order</label>
+          <label class="checkbox-row"><input type="checkbox" id="r-fs" ${w.require_fullscreen ? "checked" : ""} /> Require Fullscreen</label>
+          <label class="checkbox-row"><input type="checkbox" id="r-seb" ${w.require_seb_or_kiosk ? "checked" : ""} /> Require SEB / Kiosk</label>
+        </div>
+      </div>
+    `;
+
+    el.querySelector("#save-rules-btn").onclick = () => {
+      w.duration_minutes = Number(el.querySelector("#r-dur").value) || 30;
+      w.pass_marks = Number(el.querySelector("#r-pass").value) || 40;
+      w.max_attempts = Number(el.querySelector("#r-att").value) || 1;
+      w.warning_threshold = Number(el.querySelector("#r-wt").value) || 3;
+      w.violation_consequence = el.querySelector("#r-vc").value;
+      w.result_release_mode = el.querySelector("#r-rel").value;
+      w.allow_backward_nav = el.querySelector("#r-back").checked;
+      w.shuffle_questions = el.querySelector("#r-sq").checked;
+      w.shuffle_options = el.querySelector("#r-so").checked;
+      w.require_fullscreen = el.querySelector("#r-fs").checked;
+      w.require_seb_or_kiosk = el.querySelector("#r-seb").checked;
+      localStorage.setItem(
+        "cr_teacher_rules",
+        JSON.stringify({
+          duration_minutes: w.duration_minutes,
+          pass_marks: w.pass_marks,
+          max_attempts: w.max_attempts,
+          warning_threshold: w.warning_threshold,
+          violation_consequence: w.violation_consequence,
+          result_release_mode: w.result_release_mode,
+          allow_backward_nav: w.allow_backward_nav,
+          shuffle_questions: w.shuffle_questions,
+          shuffle_options: w.shuffle_options,
+          require_fullscreen: w.require_fullscreen,
+          require_seb_or_kiosk: w.require_seb_or_kiosk,
+        })
+      );
+      toast("Default assessment rules saved", "success");
+    };
   }
 
   function renderMonitor(el) {

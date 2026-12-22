@@ -206,6 +206,34 @@ def _try_macos_textutil(suffix: str, content: bytes) -> str:
     return ""
 
 
+def _extract_xlsx_text(content: bytes) -> str:
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
+    lines: List[str] = []
+    for sheet in wb.worksheets:
+        rows = list(sheet.iter_rows(values_only=True))
+        if not rows:
+            continue
+        headers = [str(c).strip() if c is not None else "" for c in rows[0]]
+        has_headers = any(headers) and len(rows) > 1
+        for r_idx, row in enumerate(rows):
+            vals = [str(c).strip() if c is not None else "" for c in row]
+            if not any(vals):
+                continue
+            if r_idx == 0 and has_headers:
+                continue
+            if has_headers:
+                pairs = [f"{headers[i]}: {vals[i]}" for i in range(min(len(headers), len(vals))) if headers[i] and vals[i]]
+                line = ", ".join(pairs) if pairs else " ".join(v for v in vals if v)
+            else:
+                line = " ".join(v for v in vals if v)
+            if line:
+                lines.append(_ensure_sentence_end(line))
+    wb.close()
+    return "\n".join(lines)
+
+
 def extract_material_text(filename: str, content: bytes) -> tuple[str, str]:
     lower = (filename or "").lower()
     raw_text = ""
@@ -218,10 +246,13 @@ def extract_material_text(filename: str, content: bytes) -> tuple[str, str]:
     elif lower.endswith(".pptx"):
         ftype = "pptx"
         raw_text = _extract_pptx_text(content)
+    elif lower.endswith((".xlsx", ".xlsm")):
+        ftype = "xlsx"
+        raw_text = _extract_xlsx_text(content)
     elif lower.endswith(".pdf"):
         ftype = "pdf"
         raw_text = _extract_pdf_text(content)
-    elif lower.endswith((".txt", ".md", ".csv")):
+    elif lower.endswith((".txt", ".md", ".csv", ".tsv", ".json", ".html", ".htm", ".xml", ".py", ".java", ".c", ".cpp", ".js")):
         ftype = lower.rsplit(".", 1)[-1]
         raw_text = content.decode("utf-8", errors="replace")
     elif lower.endswith((".doc", ".rtf")):
@@ -230,16 +261,18 @@ def extract_material_text(filename: str, content: bytes) -> tuple[str, str]:
         if not raw_text:
             ascii_runs = re.findall(rb"[A-Za-z0-9 ,.;:()'\"\-/%]{10,}", content)
             raw_text = "\n".join(r.decode("latin-1", errors="ignore").strip() for r in ascii_runs)
-    elif lower.endswith(".ppt"):
-        ftype = "ppt"
-        ascii_runs = re.findall(rb"[A-Za-z0-9 ,.;:()'\"\-/%]{12,}", content)
+    elif lower.endswith((".ppt", ".xls")):
+        ftype = lower.rsplit(".", 1)[-1]
+        ascii_runs = re.findall(rb"[A-Za-z0-9 ,.;:()'\"\-/%]{10,}", content)
         raw_text = "\n".join(r.decode("latin-1", errors="ignore").strip() for r in ascii_runs)
     else:
-        raise ValueError("Unsupported material format. Upload PPTX, PDF, DOCX, or TXT/Notes.")
+        # Generic UTF-8 fallback for any other text-based document
+        ftype = lower.rsplit(".", 1)[-1] if "." in lower else "txt"
+        raw_text = content.decode("utf-8", errors="ignore")
 
     cleaned = _clean_extracted_prose(raw_text)
-    if len(cleaned) < 25 or len(re.findall(r"[A-Za-z]{3,}", cleaned)) < 6:
+    if len(cleaned) < 25 or len(re.findall(r"[A-Za-z]{3,}", cleaned)) < 5:
         raise ValueError(
-            "Could not extract enough readable English text from this file (scanned/image-only PDFs cannot be parsed without OCR). Try a text-based PDF, DOCX, PPTX, or paste notes."
+            "Could not extract enough readable English text from this file (scanned/image-only PDFs cannot be parsed without OCR). Try a text-based PDF, DOCX, PPTX, XLSX, CSV, or paste notes."
         )
     return ftype, cleaned

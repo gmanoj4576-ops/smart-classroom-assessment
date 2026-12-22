@@ -755,6 +755,48 @@ class TestInstitutionalPlatformE2E(unittest.TestCase):
         sync_res = self.client.post("/api/admin/sync-mongodb", headers=self._auth(admin_tok))
         self.assertEqual(sync_res.status_code, 200, sync_res.text)
 
+    def test_09_xlsx_material_upload_and_ai_generation(self):
+        import io
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "DBMS Concepts"
+        ws.append(["Concept", "Explanation"])
+        ws.append(["Normalization", "Normalization eliminates redundant data and prevents update anomalies in relational tables."])
+        ws.append(["Primary Key", "A primary key uniquely identifies every row in a database table and cannot be null."])
+        ws.append(["Foreign Key", "A foreign key enforces referential integrity between two related database tables."])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+
+        t_tok = self._login("ananya.sharma@aurelia.edu", "Teach@101")
+        up = self.client.post(
+            "/api/teacher/materials/upload",
+            headers=self._auth(t_tok),
+            data={"title": "DBMS Sheet"},
+            files={"file": ("dbms.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        self.assertEqual(up.status_code, 200, up.text)
+        mat = up.json()["material"]
+        self.assertEqual(mat["file_type"], "xlsx")
+        self.assertGreater(mat["word_count"], 10)
+
+        gen = self.client.post(
+            "/api/teacher/ai/generate-questions",
+            headers=self._auth(t_tok),
+            json={
+                "material_ids": [mat["id"]],
+                "topic": "Database Systems",
+                "num_questions": 3,
+                "difficulty": "medium",
+                "question_types": ["mcq", "true_false"],
+            },
+        )
+        self.assertEqual(gen.status_code, 200, gen.text)
+        qs = gen.json()["questions"]
+        self.assertEqual(len(qs), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

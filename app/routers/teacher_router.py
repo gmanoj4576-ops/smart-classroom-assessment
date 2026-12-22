@@ -255,6 +255,7 @@ def search_assigned_students(
 
 @router.get("/materials")
 def list_materials(current_user: dict = Depends(teacher_only)):
+    restore_tables_from_mongodb(["teaching_materials"])
     with db_session() as conn:
         rows = conn.execute(
             """
@@ -281,7 +282,9 @@ def create_text_material(payload: TextMaterialCreate, current_user: dict = Depen
             (current_user["id"], payload.subject_id, payload.title.strip(), "lecture_notes.txt", cleaned, len(cleaned.split())),
         )
         row = conn.execute("SELECT * FROM teaching_materials WHERE id = ?", (cur.lastrowid,)).fetchone()
-        return {"material": dict(row)}
+        res = dict(row)
+    sync_tables_to_mongodb(["teaching_materials"])
+    return {"material": res}
 
 
 @router.post("/materials/upload")
@@ -327,7 +330,9 @@ async def upload_teaching_material(request: Request, current_user: dict = Depend
             (current_user["id"], subject_id, mat_title, filename, ftype, extracted, len(extracted.split())),
         )
         row = conn.execute("SELECT * FROM teaching_materials WHERE id = ?", (cur.lastrowid,)).fetchone()
-        return {"material": dict(row)}
+        res = dict(row)
+    sync_tables_to_mongodb(["teaching_materials"])
+    return {"material": res}
 
 
 @router.delete("/materials/{material_id}")
@@ -336,11 +341,13 @@ def delete_material(material_id: int, current_user: dict = Depends(teacher_only)
         cur = conn.execute("DELETE FROM teaching_materials WHERE id = ? AND teacher_user_id = ?", (material_id, current_user["id"]))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Material not found")
-        return {"ok": True}
+    sync_tables_to_mongodb(["teaching_materials"])
+    return {"ok": True}
 
 
 @router.post("/ai/generate-questions")
 def ai_generate_questions(payload: AIGenerateRequest, current_user: dict = Depends(teacher_only)):
+    restore_tables_from_mongodb(["teaching_materials"])
     texts = []
     if payload.material_ids:
         with db_session() as conn:
@@ -500,7 +507,9 @@ def create_assessment(payload: AssessmentCreate, current_user: dict = Depends(te
             )
         _log_teacher_activity(conn, current_user, "CREATE_ASSESSMENT", "assessment", str(assessment_id), f"Created draft '{payload.title}'")
         row = conn.execute("SELECT * FROM assessments WHERE id = ?", (assessment_id,)).fetchone()
-        return dict(row)
+        res = dict(row)
+    sync_tables_to_mongodb(["assessments", "questions", "activity_logs"])
+    return res
 
 
 @router.put("/assessments/{assessment_id}")
