@@ -376,10 +376,21 @@ def ai_generate_questions(payload: AIGenerateRequest, current_user: dict = Depen
             ai_provider=payload.ai_provider,
             api_key=payload.api_key,
         )
+        deleted_count = 0
+        if payload.material_ids:
+            with db_session() as conn:
+                ph = ",".join("?" * len(payload.material_ids))
+                cur = conn.execute(
+                    f"DELETE FROM teaching_materials WHERE id IN ({ph}) AND teacher_user_id = ?",
+                    [*payload.material_ids, current_user["id"]],
+                )
+                deleted_count = cur.rowcount
+            sync_tables_to_mongodb(["teaching_materials"])
         return {
             **result,
+            "deleted_materials": deleted_count,
             "approval_required": True,
-            "notice": "Draft questions generated from uploaded material. Teacher review & approval required before saving/publishing.",
+            "notice": "Draft questions generated from uploaded material (source file auto-deleted). Review & publish.",
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

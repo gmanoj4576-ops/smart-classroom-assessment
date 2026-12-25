@@ -795,6 +795,7 @@ class TestInstitutionalPlatformE2E(unittest.TestCase):
             },
         )
         self.assertEqual(gen.status_code, 200, gen.text)
+        self.assertEqual(gen.json().get("deleted_materials"), 1)
         qs = gen.json()["questions"]
         self.assertEqual(len(qs), 3)
         self.assertEqual(len({q["prompt"].lower() for q in qs}), len(qs), "Duplicate question prompts generated!")

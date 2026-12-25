@@ -915,6 +915,9 @@ export async function renderTeacherView(container, user, options = {}) {
         e.preventDefault();
         const fileObj = e.target.querySelector('input[type="file"]')?.files?.[0];
         if (!fileObj) return toast("Please choose a Word/TXT/JSON/PDF file first.", "warn");
+        if (fileObj.size > 20 * 1024 * 1024) {
+          return toast("File exceeds 20 MB limit. Please upload a smaller file.", "warn", 6000);
+        }
         const btn = body.querySelector("#import-ai-file-btn");
         btn.disabled = true;
         const fd = new FormData(e.target);
@@ -938,8 +941,8 @@ export async function renderTeacherView(container, user, options = {}) {
         e.preventDefault();
         const fileObj = e.target.querySelector('input[type="file"]')?.files?.[0];
         if (!fileObj) return toast("Please choose a file first", "warn");
-        if (fileObj.size > 4.2 * 1024 * 1024) {
-          return toast("File exceeds 4.2 MB limit. Please upload a smaller file or paste notes.", "warn", 6000);
+        if (fileObj.size > 20 * 1024 * 1024) {
+          return toast("File exceeds 20 MB limit. Please upload a smaller file or paste notes.", "warn", 6000);
         }
         const upBtn = body.querySelector("#upload-mat-btn");
         upBtn.disabled = true;
@@ -1015,7 +1018,9 @@ export async function renderTeacherView(container, user, options = {}) {
           });
           if (replace) state.builderQuestions = res.questions;
           else state.builderQuestions = [...state.builderQuestions, ...res.questions];
-          toast(`Generated ${res.questions.length} conceptual questions (${res.engine})`, "success");
+          w.selectedMaterialIds = [];
+          await loadAll();
+          toast(`Generated ${res.questions.length} questions (${res.engine})`, "success");
           state.wizardStep = 3;
           renderCreateWizard(el);
         } catch (err) {
