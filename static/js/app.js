@@ -1,12 +1,12 @@
 import { api, esc, getToken, setToken, toast } from "./api.js";
 import { runFirebaseRedirectFlow } from "./firebase_auth.js";
 import { playStartupIntro } from "./intro.js";
-import { renderAdminView } from "./views/admin.js";
-import { renderLoginView } from "./views/login.js";
-import { renderProfileView } from "./views/profile.js";
-import { renderSignupView } from "./views/signup.js";
-import { renderStudentView } from "./views/student.js";
-import { renderTeacherView } from "./views/teacher.js";
+import { renderAdminView } from "./views/admin.js?v=20";
+import { renderLoginView } from "./views/login.js?v=20";
+import { renderProfileView } from "./views/profile.js?v=20";
+import { renderSignupView } from "./views/signup.js?v=20";
+import { renderStudentView } from "./views/student.js?v=20";
+import { renderTeacherView } from "./views/teacher.js?v=20";
 
 const appRoot = document.getElementById("app");
 const params = new URLSearchParams(window.location.search);

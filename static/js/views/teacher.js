@@ -847,14 +847,6 @@ export async function renderTeacherView(container, user, options = {}) {
         const tfOn = body.querySelector("#ai-tf").checked;
         const typesStr = [mcqOn ? "MCQ (4 plausible, closely related options)" : "", tfOn ? "True/False" : ""].filter(Boolean).join(" and ") || "MCQ";
         const notesTxt = (body.querySelector("#ai-notes").value || "").trim();
-        const selectedDocs = state.materials.filter((m) => w.selectedMaterialIds.includes(m.id));
-        const matBlock = [
-          notesTxt ? `Topic / Class Notes:\n${notesTxt}` : "",
-          selectedDocs.length ? selectedDocs.map((m) => `[${m.title}]\n${m.extracted_text}`).join("\n\n") : "",
-        ]
-          .filter(Boolean)
-          .join("\n\n")
-          .slice(0, 6000);
 
         return (
           `From the uploaded document${top ? ` (Focus Topic: ${top})` : ""}, generate ${cnt} ${diff}-level assessment questions.\n` +
@@ -863,7 +855,7 @@ export async function renderTeacherView(container, user, options = {}) {
           `- Write meaningful, conceptual questions with 4 closely related, confusing options (especially Option D). Never use "None of the above".\n` +
           `- Output in this exact format (or give me a downloadable Word .docx file in this exact format):\n\n` +
           `Q1. <Question text>\nA) <Option 1>\nB) <Option 2>\nC) <Option 3>\nD) <Option 4>\nAnswer: <A/B/C/D>\nExplanation: <Short explanation>` +
-          (matBlock ? `\n\nCONTENT FROM WEBSITE:\n${matBlock}` : "\n\n(Attach your PPT / PDF / Word / Excel document in ChatGPT/Gemini and send this prompt.)")
+          (notesTxt ? `\n\nNOTES:\n${notesTxt.slice(0, 4000)}` : "\n\n(Attach your PPT / PDF / Word / Excel document in ChatGPT/Gemini and send this prompt.)")
         );
       };
 
