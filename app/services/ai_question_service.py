@@ -238,23 +238,42 @@ def _call_assessment_ai_api(
     return "", []
 
 
+_BOILERPLATE_RE = re.compile(
+    r"\b(submitted by|partial fulfillment|partial fulfilment|bachelor of technology|master of technology|declaration|we affirm|reg\.?\s*number|student name|student signature|academic year|table of contents|acknowledg(?:e)?ment|bonafide|certificate|department of|guided by|university)\b",
+    re.IGNORECASE,
+)
+
+
 def _extract_sentences(text: str) -> List[str]:
     raw = re.split(r"(?<=[.!?])\s+|\n+", text.strip())
     seen = set()
-    out: List[str] = []
+    content: List[str] = []
+    fallback: List[str] = []
     for chunk in raw:
         s = re.sub(r"\s+", " ", chunk).strip()
-        if len(s) < 14 or len(s) > 280 or not s[0].isalpha():
+        if len(s) < 18 or len(s) > 260 or not s[0].isalpha():
             continue
         words = s.split()
-        if len(words) < 3 or len(re.findall(r"[A-Za-z]{2,}", s)) < 2:
+        if len(words) < 4 or len(re.findall(r"[A-Za-z]{2,}", s)) < 3:
             continue
         if s[-1] not in ".!?":
             s += "."
-        if s.lower() not in seen:
-            seen.add(s.lower())
-            out.append(s)
-    return out
+        if s.lower() in seen:
+            continue
+        seen.add(s.lower())
+        if _BOILERPLATE_RE.search(s):
+            fallback.append(s)
+        else:
+            content.append(s)
+    return content if content else fallback
+
+
+def _trim_option(opt: str, max_len: int = 125) -> str:
+    t = re.sub(r"\s+", " ", opt).strip().rstrip(".")
+    if len(t) <= max_len:
+        return t
+    cut = t[:max_len].rsplit(" ", 1)[0]
+    return (cut or t[:max_len]).rstrip(",;:") + "..."
 
 
 def _extract_key_terms(text: str) -> List[str]:
@@ -373,13 +392,22 @@ def generate_questions_from_material(
 
     terms = _extract_key_terms(source_text)
     defs: List[Tuple[str, str, str]] = []
+    acts: List[Tuple[str, str, str, str]] = []
     for s in sentences:
         m = re.match(
             r"^([A-Za-z][A-Za-z0-9\s\-/()]{1,50}?)\s+(?:is defined as|refers to|means|is used to|is used for|is a|is an|is the|is|are|:)\s+(.{10,180})$",
             s.rstrip(".!?"),
         )
         if m and len(m.group(1).split()) <= 6:
-            defs.append((s, m.group(1).strip(), m.group(2).strip()[0].upper() + m.group(2).strip()[1:]))
+            defs.append((s, m.group(1).strip(), _trim_option(m.group(2).strip()[0].upper() + m.group(2).strip()[1:])))
+            continue
+        am = re.match(
+            r"^([A-Za-z][A-Za-z0-9\s\-/()]{1,50}?)\s+(uses|converts|produces|reduces|improves|enables|controls|operates|maintains|eliminates|enforces|absorbs|prevents|creates|transfers)\s+(.{8,160})$",
+            s.rstrip(".!?"),
+            re.IGNORECASE,
+        )
+        if am and len(am.group(1).split()) <= 6:
+            acts.append((s, am.group(1).strip(), am.group(2).lower(), _trim_option(am.group(3).strip()[0].upper() + am.group(3).strip()[1:])))
 
     rng = random.Random()
     diff_cycle = ["easy", "medium", "hard"] if difficulty == "mixed" else [difficulty]
@@ -393,11 +421,12 @@ def generate_questions_from_material(
         "Which key principle defines {s}?",
     ]
 
-    pred_pool = [d[2] for d in defs] + [s.rstrip(".") for s in sentences]
+    pred_pool = [d[2] for d in defs] + [a[3] for a in acts] + [_trim_option(s) for s in sentences]
 
     for idx, sent in enumerate(sentences):
         q_topic = topic.strip() or (terms[idx % len(terms)] if terms else "Course Concept")
         dp = next((d for d in defs if d[0] == sent), None)
+        ap = next((a for a in acts if a[0] == sent), None)
 
         if dp:
             _, subj, pred = dp
@@ -406,7 +435,7 @@ def generate_questions_from_material(
                 "topic": q_topic,
                 "prompt": stems[idx % len(stems)].format(s=subj),
                 "correct": pred,
-                "distractors": _build_confusing_distractors(pred, [p for p in pred_pool if p != pred], terms, subj),
+                "distractors": [_trim_option(x) for x in _build_confusing_distractors(pred, [p for p in pred_pool if p != pred], terms, subj)],
                 "explanation": sent,
             })
             mcq_pool.append({
@@ -414,27 +443,46 @@ def generate_questions_from_material(
                 "topic": q_topic,
                 "prompt": f"Which concept or term corresponds to: \"{pred}\"?",
                 "correct": subj,
-                "distractors": _build_confusing_distractors(subj, [t for t in terms if t.lower() != subj.lower()], terms, subj),
+                "distractors": [_trim_option(x) for x in _build_confusing_distractors(subj, [t for t in terms if t.lower() != subj.lower()], terms, subj)],
+                "explanation": sent,
+            })
+        elif ap:
+            _, subj, verb, obj = ap
+            mcq_pool.append({
+                "question_type": "mcq",
+                "topic": q_topic,
+                "prompt": f"What does {subj} {verb.rstrip('s')} in practice?",
+                "correct": obj,
+                "distractors": [_trim_option(x) for x in _build_confusing_distractors(obj, [p for p in pred_pool if p != obj], terms, subj)],
+                "explanation": sent,
+            })
+            mcq_pool.append({
+                "question_type": "mcq",
+                "topic": q_topic,
+                "prompt": f"Which component or mechanism {verb} {obj[0].lower() + obj[1:]}?",
+                "correct": subj,
+                "distractors": [_trim_option(x) for x in _build_confusing_distractors(subj, [t for t in terms if t.lower() != subj.lower()], terms, subj)],
                 "explanation": sent,
             })
         else:
             focus = terms[idx % len(terms)] if terms else (topic.strip() or "this principle")
+            short_sent = _trim_option(sent)
             mcq_pool.append({
                 "question_type": "mcq",
                 "topic": q_topic,
                 "prompt": f"Which statement regarding {focus} is accurate?",
-                "correct": sent,
-                "distractors": _build_confusing_distractors(sent, [s2 for s2 in sentences if s2 != sent], terms, focus),
+                "correct": short_sent,
+                "distractors": [_trim_option(x) for x in _build_confusing_distractors(short_sent, [_trim_option(s2) for s2 in sentences if s2 != sent], terms, focus)],
                 "explanation": sent,
             })
-            flipped = _flip_statement(sent) or f"{focus} operates without any structural constraints."
+            flipped = _trim_option(_flip_statement(sent) or f"{focus} operates without any structural constraints")
             mcq_pool.append({
                 "question_type": "mcq",
                 "topic": q_topic,
                 "prompt": f"Which claim about {focus} is INCORRECT?",
                 "correct": flipped,
-                "distractors": _build_confusing_distractors(flipped, [s2 for s2 in sentences if s2 != sent], terms, focus),
-                "explanation": f"Incorrect: {flipped} Accurate principle: {sent}",
+                "distractors": [_trim_option(x) for x in _build_confusing_distractors(flipped, [_trim_option(s2) for s2 in sentences if s2 != sent], terms, focus)],
+                "explanation": f"Incorrect: {flipped}. Accurate principle: {sent}",
             })
 
         flipped_tf = _flip_statement(sent)
