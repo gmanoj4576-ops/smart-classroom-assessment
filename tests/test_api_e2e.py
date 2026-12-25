@@ -829,6 +829,57 @@ class TestInstitutionalPlatformE2E(unittest.TestCase):
         self.assertNotIn("os kernel", bio_prompts)
         self.assertTrue("photosynthesis" in bio_prompts or "chlorophyll" in bio_prompts, bio_prompts)
 
+    def test_10_chatgpt_gemini_text_and_docx_import(self):
+        import io
+        import zipfile
+
+        t_tok = self._login("ananya.sharma@aurelia.edu", "Teach@101")
+        sample_qa = (
+            "Q1. Why does an index speed up SELECT queries in SQL?\n"
+            "A) It deletes duplicate rows automatically\n"
+            "B) It maintains a sorted lookup structure (such as a B-Tree) pointing to table rows\n"
+            "C) It disables ACID transactions\n"
+            "D) It converts foreign keys into text columns\n"
+            "Answer: B\n"
+            "Explanation: Indexes allow logarithmic lookup instead of full table scans.\n\n"
+            "Q2. True or False: Normalization increases update anomalies.\n"
+            "Answer: False\n"
+            "Explanation: Normalization reduces redundancy and prevents update anomalies.\n"
+        )
+        res_txt = self.client.post(
+            "/api/teacher/ai/import-text",
+            headers=self._auth(t_tok),
+            json={"raw_text": sample_qa, "marks_per_question": 2, "topic": "SQL"},
+        )
+        self.assertEqual(res_txt.status_code, 200, res_txt.text)
+        qs = res_txt.json()["questions"]
+        self.assertEqual(len(qs), 2)
+        self.assertEqual(qs[0]["question_type"], "mcq")
+        self.assertEqual(qs[0]["correct_answer"], "It maintains a sorted lookup structure (such as a B-Tree) pointing to table rows")
+        self.assertEqual(qs[1]["question_type"], "true_false")
+        self.assertEqual(qs[1]["correct_answer"], "False")
+
+        # Also test Word (.docx) upload import
+        doc_xml = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+            + "".join(f"<w:p><w:r><w:t>{line}</w:t></w:r></w:p>" for line in sample_qa.splitlines() if line.strip())
+            + "</w:body></w:document>"
+        )
+        docx_buf = io.BytesIO()
+        with zipfile.ZipFile(docx_buf, "w") as zf:
+            zf.writestr("word/document.xml", doc_xml)
+        docx_buf.seek(0)
+
+        res_file = self.client.post(
+            "/api/teacher/ai/import-file",
+            headers=self._auth(t_tok),
+            data={"marks_per_question": "3", "topic": "SQL"},
+            files={"file": ("chatgpt_questions.docx", docx_buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        )
+        self.assertEqual(res_file.status_code, 200, res_file.text)
+        self.assertEqual(res_file.json()["count"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

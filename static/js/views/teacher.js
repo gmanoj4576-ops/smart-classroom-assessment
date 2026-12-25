@@ -802,7 +802,137 @@ export async function renderTeacherView(container, user, options = {}) {
             <button type="button" class="btn btn-outline" id="append-ai-gen-btn">+ Append More Questions</button>
           </div>
         </div>
+
+        <!-- ChatGPT / Gemini Assistant Bridge (Zero API Key Needed) -->
+        <div class="card" style="padding:1rem;margin-top:1rem;border:1px solid #bae6fd;background:linear-gradient(135deg,#f0f9ff 0%,#ecfdf5 100%);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.6rem;">
+            <div>
+              <h4 style="margin:0;color:#0f172a;">3. Use ChatGPT or Google Gemini Directly (Free &amp; Best Quality)</h4>
+              <p style="margin:0.2rem 0 0;font-size:0.8rem;color:var(--text-secondary);">
+                Click below to copy a pre-built assessment prompt (with your uploaded document) &amp; open ChatGPT or Gemini. Then paste the reply or upload the Word/TXT file it creates!
+              </p>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:0.55rem;flex-wrap:wrap;margin-bottom:0.85rem;">
+            <button type="button" class="btn btn-primary btn-sm" id="open-chatgpt-btn">📋 Copy Prompt &amp; Open ChatGPT ↗</button>
+            <button type="button" class="btn btn-emerald btn-sm" id="open-gemini-btn">📋 Copy Prompt &amp; Open Gemini ↗</button>
+            <button type="button" class="btn btn-outline btn-sm" id="copy-prompt-only-btn">Copy Pre-Built Prompt</button>
+          </div>
+
+          <div class="split-2">
+            <div class="field">
+              <label>Paste ChatGPT / Gemini Response (Text or JSON)</label>
+              <textarea id="ai-import-text" rows="5" placeholder="Paste the questions from ChatGPT or Gemini here:&#10;Q1. Which concept...?&#10;A) Option 1&#10;B) Option 2&#10;C) Option 3&#10;D) Option 4&#10;Answer: B&#10;Explanation: ..."></textarea>
+              <button type="button" class="btn btn-primary btn-sm" id="import-ai-text-btn" style="margin-top:0.5rem;align-self:flex-start;">✨ Auto-Import Pasted Questions →</button>
+            </div>
+
+            <form id="ai-import-file-form" class="field">
+              <label>Or Upload Word (.docx) / .txt / .json / .pdf from ChatGPT or Gemini</label>
+              <input type="file" name="file" accept=".docx,.doc,.txt,.json,.pdf,.md" required />
+              <p style="font-size:0.75rem;color:var(--text-muted);margin:0.35rem 0 0;">
+                Ask ChatGPT/Gemini to give you a downloadable Word (.docx) or text file, then upload it here to import all questions automatically.
+              </p>
+              <button type="submit" class="btn btn-emerald btn-sm" id="import-ai-file-btn" style="margin-top:0.5rem;align-self:flex-start;">📄 Upload &amp; Import Questions →</button>
+            </form>
+          </div>
+        </div>
       `;
+
+      const buildExternalAiPrompt = () => {
+        const cnt = Number(body.querySelector("#ai-cnt").value) || w.aiCount || 5;
+        const diff = body.querySelector("#ai-diff").value || w.aiDifficulty || "medium";
+        const top = body.querySelector("#ai-topic").value.trim() || w.aiTopic || "";
+        const mcqOn = body.querySelector("#ai-mcq").checked;
+        const tfOn = body.querySelector("#ai-tf").checked;
+        const typesStr = [mcqOn ? "MCQ (4 confusing, closely related options)" : "", tfOn ? "True/False" : ""].filter(Boolean).join(" and ") || "MCQ";
+        const selectedDocs = state.materials.filter((m) => w.selectedMaterialIds.includes(m.id));
+        const notesTxt = (body.querySelector("#ai-notes").value || "").trim();
+        const combinedMat = [
+          ...selectedDocs.map((m) => `[${m.title}]\n${m.extracted_text}`),
+          notesTxt ? `[Class Notes]\n${notesTxt}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+          .slice(0, 6000);
+
+        return (
+          `You are a senior university professor. Identify the core concepts taught in the class material below (or the topic provided) and generate ${cnt} high-quality, conceptual, application-oriented ${diff}-level assessment questions (${typesStr}).\n` +
+          (top ? `Focus Topic: ${top}\n` : "") +
+          `Rules:\n` +
+          `- Write standalone conceptual questions (do NOT write "according to the document").\n` +
+          `- For each MCQ, make all 4 options plausible, related, and confusing (especially Option D). Never use "None of the above".\n` +
+          `- Output in this exact format (so it auto-imports cleanly) or give me a downloadable Word (.docx) file in this exact format:\n\n` +
+          `Q1. <Question text>\nA) <Option 1>\nB) <Option 2>\nC) <Option 3>\nD) <Option 4>\nAnswer: <A/B/C/D>\nExplanation: <Short explanation>\n\n` +
+          (combinedMat ? `CLASS MATERIAL / NOTES:\n${combinedMat}` : `(I will attach my class PPT/PDF/Word file here.)`)
+        );
+      };
+
+      const copyAndOpen = async (targetUrl, label) => {
+        const promptText = buildExternalAiPrompt();
+        await navigator.clipboard?.writeText(promptText).catch(() => {});
+        toast(`Pre-built prompt copied! Paste (Ctrl/Cmd+V) in ${label}, then paste the reply or upload its Word file back here.`, "success", 7000);
+        if (targetUrl) {
+          window.open(targetUrl, "_blank", "noopener");
+        }
+      };
+
+      body.querySelector("#open-chatgpt-btn").onclick = () => {
+        const shortQ = encodeURIComponent(buildExternalAiPrompt().slice(0, 1500));
+        copyAndOpen(`https://chatgpt.com/?q=${shortQ}`, "ChatGPT");
+      };
+      body.querySelector("#open-gemini-btn").onclick = () => copyAndOpen("https://gemini.google.com/app", "Google Gemini");
+      body.querySelector("#copy-prompt-only-btn").onclick = () => copyAndOpen(null, "ChatGPT or Gemini");
+
+      body.querySelector("#import-ai-text-btn").onclick = async () => {
+        const rawText = body.querySelector("#ai-import-text").value.trim();
+        if (!rawText) return toast("Please paste the ChatGPT or Gemini questions first.", "warn");
+        const marks = Number(body.querySelector("#ai-marks").value) || 2;
+        const top = body.querySelector("#ai-topic").value.trim();
+        const btn = body.querySelector("#import-ai-text-btn");
+        btn.disabled = true;
+        try {
+          const res = await api("/api/teacher/ai/import-text", {
+            method: "POST",
+            body: JSON.stringify({
+              raw_text: rawText,
+              marks_per_question: marks,
+              per_question_seconds: w.aiPerQSec,
+              topic: top,
+            }),
+          });
+          state.builderQuestions = res.questions;
+          toast(`Imported ${res.count} questions! Review and publish below.`, "success");
+          state.wizardStep = 3;
+          renderCreateWizard(el);
+        } catch (err) {
+          toast(err.message, "danger");
+        } finally {
+          btn.disabled = false;
+        }
+      };
+
+      body.querySelector("#ai-import-file-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fileObj = e.target.querySelector('input[type="file"]')?.files?.[0];
+        if (!fileObj) return toast("Please choose a Word/TXT/JSON/PDF file first.", "warn");
+        const btn = body.querySelector("#import-ai-file-btn");
+        btn.disabled = true;
+        const fd = new FormData(e.target);
+        fd.append("marks_per_question", String(Number(body.querySelector("#ai-marks").value) || 2));
+        fd.append("topic", body.querySelector("#ai-topic").value.trim());
+        try {
+          const res = await api("/api/teacher/ai/import-file", { method: "POST", body: fd });
+          state.builderQuestions = res.questions;
+          toast(`Imported ${res.count} questions from ${fileObj.name}!`, "success");
+          state.wizardStep = 3;
+          renderCreateWizard(el);
+        } catch (err) {
+          toast(err.message, "danger");
+        } finally {
+          btn.disabled = false;
+        }
+      };
 
       body.querySelector("#ai-notes").oninput = (e) => { w.rawNotes = e.target.value; };
       body.querySelector("#mat-upload-form").onsubmit = async (e) => {

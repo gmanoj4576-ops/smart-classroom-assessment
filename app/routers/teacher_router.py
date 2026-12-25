@@ -19,9 +19,9 @@ from app.schemas import (
     TextMaterialCreate,
     ViolationReviewRequest,
 )
-from app.services.ai_question_service import generate_questions_from_material
+from app.services.ai_question_service import generate_questions_from_material, parse_imported_questions
 from app.services.export_service import build_csv_bytes, build_pdf_summary_bytes, build_xlsx_bytes
-from app.services.material_parser import extract_material_text
+from app.services.material_parser import _extract_docx_text, extract_material_text
 from app.services.mongo_service import restore_tables_from_mongodb, sync_tables_to_mongodb
 from app.services.whatsapp_service import dispatch_whatsapp_event
 
@@ -381,6 +381,68 @@ def ai_generate_questions(payload: AIGenerateRequest, current_user: dict = Depen
             "approval_required": True,
             "notice": "Draft questions generated from uploaded material. Teacher review & approval required before saving/publishing.",
         }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/ai/import-text")
+async def ai_import_questions_text(request: Request, current_user: dict = Depends(teacher_only)):
+    body = await request.json()
+    raw_text = str(body.get("raw_text", ""))
+    marks = float(body.get("marks_per_question", 2.0) or 2.0)
+    per_q_sec = int(body.get("per_question_seconds", 45) or 45)
+    topic = str(body.get("topic", "") or "")
+    try:
+        questions = parse_imported_questions(raw_text, marks_per_question=marks, per_question_seconds=per_q_sec, topic=topic)
+        return {"engine": "chatgpt_gemini_import", "questions": questions, "count": len(questions)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/ai/import-file")
+async def ai_import_questions_file(request: Request, current_user: dict = Depends(teacher_only)):
+    content_type = request.headers.get("content-type", "")
+    if "multipart/form-data" not in content_type.lower():
+        raise HTTPException(status_code=400, detail="Expected multipart/form-data upload.")
+    raw_body = await request.body()
+    header_bytes = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8")
+    msg = BytesParser(policy=email_default_policy).parsebytes(header_bytes + raw_body)
+    filename = "questions.txt"
+    file_bytes = b""
+    marks = 2.0
+    topic = ""
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        pfile = part.get_filename()
+        payload = part.get_payload(decode=True) or b""
+        if name == "marks_per_question":
+            try:
+                marks = float(payload.decode("utf-8", errors="ignore").strip())
+            except Exception:
+                pass
+        elif name == "topic":
+            topic = payload.decode("utf-8", errors="ignore").strip()
+        elif name == "file" or pfile:
+            filename = pfile or filename
+            file_bytes = payload
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="No questions file provided.")
+    lower = filename.lower()
+    if lower.endswith((".txt", ".json", ".md")):
+        raw_text = file_bytes.decode("utf-8", errors="replace")
+    elif lower.endswith(".docx"):
+        try:
+            raw_text = _extract_docx_text(file_bytes)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Could not read DOCX file: {exc}")
+    else:
+        try:
+            _, raw_text = extract_material_text(filename, file_bytes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    try:
+        questions = parse_imported_questions(raw_text, marks_per_question=marks, per_question_seconds=45, topic=topic)
+        return {"engine": "chatgpt_gemini_file_import", "questions": questions, "count": len(questions)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
